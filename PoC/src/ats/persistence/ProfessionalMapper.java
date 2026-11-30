@@ -7,8 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 // healthcare_professionals (+ professional_specialties, professional_locations) <-> HealthcareProfessional.
-// External physicians (is_external = 1) are Phase 3b; such a row is loaded as an ordinary professional
-// and is never rewritten, so its practice_address stays in the database.
+// One table for the domain subclasses (DOMAIN-DATABASE-MAPPING.md): a clinic professional has
+// is_external = 0 and no practice_address; an external physician (Record External Referral, Phase 3b)
+// has is_external = 1, its practice_address, and no specialty, location, slot or service rows.
 public class ProfessionalMapper extends Mapper {
 
     public ProfessionalMapper(Database db) {
@@ -19,9 +20,9 @@ public class ProfessionalMapper extends Mapper {
     public void insert(HealthcareProfessional hp) {
         hp.assignDbId(insert("professional " + hp.getId(),
                 "INSERT INTO healthcare_professionals(professional_code, licence_number, first_name, last_name, phone, "
-                        + "profession, is_external) VALUES (?, ?, ?, ?, ?, ?, 0)",
+                        + "profession, is_external, practice_address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 hp.getId(), hp.getLicenceNumber(), hp.getFirstName(), hp.getLastName(), hp.getPhone(),
-                hp.getProfession()));
+                hp.getProfession(), hp.isExternal() ? 1 : 0, hp.isExternal() ? hp.getPracticeAddress() : null));
         int position = 0;
         for (MedicalSpecialty ms : hp.getSpecialties()) {
             addSpecialty(hp, ms, position++);
@@ -49,10 +50,14 @@ public class ProfessionalMapper extends Mapper {
                                                      Map<Long, ClinicLocation> locations) {
         Map<Long, HealthcareProfessional> result = new LinkedHashMap<>();
         query("load the professionals", "SELECT id, professional_code, licence_number, first_name, last_name, phone, "
-                + "profession FROM healthcare_professionals ORDER BY id", r -> {
-            HealthcareProfessional hp = HealthcareProfessional.restore(r.getString("professional_code"),
-                    r.getString("first_name"), r.getString("last_name"), r.getString("phone"),
-                    r.getString("profession"), r.getString("licence_number"));
+                + "profession, is_external, practice_address FROM healthcare_professionals ORDER BY id", r -> {
+            HealthcareProfessional hp = r.getInt("is_external") == 1
+                    ? HealthcareProfessional.restoreExternal(r.getString("professional_code"), r.getString("first_name"),
+                            r.getString("last_name"), r.getString("phone"), r.getString("profession"),
+                            r.getString("licence_number"), r.getString("practice_address"))
+                    : HealthcareProfessional.restore(r.getString("professional_code"),
+                            r.getString("first_name"), r.getString("last_name"), r.getString("phone"),
+                            r.getString("profession"), r.getString("licence_number"));
             hp.assignDbId(r.getLong("id"));
             result.put(hp.getDbId(), hp);
         });

@@ -15,6 +15,10 @@ Menu options:
    request, completion with additional notes)
 9. View a consultation
 10. Switch user (demo account selector)
+11. Issue a referral (UC3, professional)
+12. Record an external referral (staff)
+13. Confirm or reject a pending appointment request (staff)
+14. View a patient's referrals
 
 The menu shows the options of the current user's role; the controller (`Console`) checks the
 role again for every operation, so a hidden option cannot be used either.
@@ -89,7 +93,9 @@ A real log in (passwords, sessions) is outside this PoC.
 | Operation | Administrative Staff / Clinic Administrator | Healthcare Professional |
 |---|---|---|
 | Import, export, make availability, book, register arrival, create accounts | yes | no |
-| Search availability, search patients | yes | yes |
+| Record an external referral, confirm or reject a pending request | yes | no |
+| Search availability, search patients, view a patient's referrals | yes | yes |
+| Issue a referral (UC3) | no | yes, if they practise at a clinic location |
 | Start, record, complete or view a consultation | no ("access denied", logged) | only for appointments scheduled with them |
 
 ## Register patient arrival (option 6, staff)
@@ -105,7 +111,7 @@ scheduled today can be marked ARRIVED. The arrival time and a log entry are save
    - `2` a diagnosis: a code (for example ICD-10) and a description; repeat for more
    - `3` treatment recommendations and follow-up requirements (Enter skips one)
    - `4` request a follow-up appointment: service type and date range. It is saved as REQUESTED,
-     with no slot, professional or number yet (staff confirmation is a later phase).
+     with no slot, professional or number yet; staff confirm or reject it with option 13.
    - `5` complete: optional **additional notes** (free text, several lines, end with `.`), saved
      on the appointment. At least one clinical entry (observations, a diagnosis, a treatment
      recommendation or a follow-up requirement) is required; no diagnosis is required.
@@ -113,16 +119,60 @@ scheduled today can be marked ARRIVED. The arrival time and a log entry are save
      also after a restart. Leaving never completes the appointment.
 3. Option 9 shows a recorded consultation again, to its professional only.
 
+## Issue a referral (option 11, professional)
+Search the patient; a draft referral opens in a sub-menu: `1` requested specialty (it must be practised
+by a professional at a clinic location; the program lists them), `2` a requested professional (instead
+of, or with, the specialty), `3` clinical reason and priority (URGENT, HIGH or ROUTINE), `4` submit,
+`0` cancel. Missing information is reported and the draft stays open to be corrected. If the patient
+already has an active referral for the same specialty (or professional) the program warns and asks
+"Submit anyway"; it does not forbid it. The draft is never stored: only a submitted referral is saved,
+as OPEN with the next number (R1, R2, ...). Cancelling, leaving or switching user discards the draft.
+
+## Record an external referral (option 12, staff)
+For a referral received from a physician outside the clinic. Search the patient and type the physician's
+licence number. A physician already recorded is found by licence; a new one needs a first and last name
+(the practice address is optional) and is saved as an external physician (EP1, EP2, ...): not a clinic
+professional, no slots, no services, no user account. Then the requested specialty and/or professional,
+the clinical reason, the priority and the date the referral was issued (not in the future). The
+referral is saved as OPEN, issued by the external physician and recorded by your account. Incomplete
+data is refused with the reason; nothing is invented. The details of a physician already recorded are
+not changed here: a different name or address, or an address for a physician recorded without one, is
+refused (leave them empty).
+
+## View a patient's referrals (option 14, staff and professionals)
+Shows each referral's number, request, priority, referring physician, status and the appointments
+booked with it. The clinical reason is shown only to the professional who issued the referral, the
+professional it requests, or a professional with an appointment booked with it; never to staff.
+
+## Book a referral-only service (option 5)
+ST2 (Cardiology) needs a referral: an OPEN or SCHEDULED referral of the same patient that requests
+Cardiology or the professional of the chosen slot, issued through option 11 or recorded through
+option 12. The appointment details show the referral, its priority and who referred the patient. On
+confirmation the referral is checked again in the database, stored with the appointment and becomes
+SCHEDULED (it can serve further appointments). A referral recorded by another running program is seen
+after a restart.
+
+## Confirm or reject a pending appointment (option 13, staff)
+Lists the appointment requests that are still pending (in this version: the follow-up requests made
+during consultations), with the service, the preferred dates and the consultation they come from.
+Choose one, then `C` to see the free slots of that service inside the preferred dates, pick a slot and
+confirm: the appointment gets its number, professional, slot and times and becomes CONFIRMED (the
+referral rule, resources and waiting list offers are checked as in a booking). Or `R` to reject: the
+request becomes CANCELLED and is kept, with its link to the consultation. If another program decided
+the same request first, yours is refused and nothing changes.
+
 ## Tests
-`mvn clean test` runs 162 JUnit 5 tests on the real SQLite driver (no mock database). Every
+`mvn clean test` runs 204 JUnit 5 tests on the real SQLite driver (no mock database). Every
 test uses an in-memory database or a temporary file, never `data/ats.db`.
 
 - `ats.persistence`: schema and triggers, transactions and savepoints, schema installer,
   mapper round trips, loading, seeding
 - `ats.controller`: booking (including the date-range fix and two simultaneous bookings),
   make availability, CSV import/export, restart (identifiers continue after a restart),
-  user roles, arrival, consultations, follow-up requests, clinical transactions
-- `ats.ui`: the real program driven by scripted input, with restarts, `--reset` and `--user`
+  user roles, arrival, consultations, follow-up requests, clinical transactions, referrals (UC3 and
+  external), referral bookings, pending appointment confirmation
+- `ats.ui`: the real program driven by scripted input, with restarts, `--reset`, `--user`, the
+  consultation scenario and the referral and confirmation scenario
 
 ## How persistence works
 - **Data Mapper** (`ats.persistence`): one mapper per aggregate does all the SQL. The domain
@@ -151,15 +201,24 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
   one transaction and only changes its own columns; notes are never replaced by an empty value.
   A recommendation field left blank keeps the value stored in the database (also one saved by
   another program). Two programs cannot complete the same consultation twice.
+- **Referrals:** a UC3 draft lives only in the session (the schema has no DRAFT status); submitting
+  stores it as OPEN with its log entry in one transaction. External physicians are rows of
+  `healthcare_professionals` with `is_external = 1` and `practice_address`; an external referral stores
+  the physician as `issued_by_professional_id` and the staff account as `recorded_by_user_id`. Numbers
+  continue from the highest stored one, also when another program saved one meanwhile.
+- **Pending requests:** confirming updates the REQUESTED row only if it is still REQUESTED (and rechecks
+  the slot, resources, offer and referral in the same transaction); rejecting sets it to CANCELLED.
+  The `follow_up_of_consultation_id` link is never changed.
 - **Activity log:** each successful change adds a log entry in the same transaction. Opening a
   clinical record and every denied attempt are logged too. The table is append-only.
 
 ## Limitations (not in this PoC yet)
 - No real authentication (see Users and roles). No patient accounts in the console, and no menu to
   create Clinic Administrator accounts.
-- Not implemented: UC3 Issue Referral, Record External Referral, Confirm Pending Appointment
-  (follow-up requests stay REQUESTED), cancel, reschedule and no-show, the waiting-list menus,
-  resource menus, View Activity Log, the iCal export. Prescriptions, payments and invoices are
+- Not implemented: Request Appointment by a patient (so the pending list holds the follow-up
+  requests), cancel, reschedule and no-show of confirmed appointments, setting a referral to COMPLETED
+  or CANCELLED, the waiting-list menus and telephone offers, resource menus, View Activity Log, the iCal
+  export. Prescriptions, payments and invoices are
   excluded from Iteration III. Rows of tables not used yet (for example waiting-list entries) are
   kept untouched.
 - Resource requirements are not editable; when a menu to raise a requirement is added it must
@@ -169,7 +228,8 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
 
 ## Packages
 - `ats.domain`: domain classes and registries (including `ClinicalRecord`, `Consultation`,
-  `Diagnosis`, `Role`)
-- `ats.controller`: Console (controller) and CsvFile
+  `Diagnosis`, `Role`, `Referral` with its draft life cycle, external physicians in
+  `HealthcareProfessional`)
+- `ats.controller`: Console (controller), ReferralWarning and CsvFile
 - `ats.persistence`: Database, SchemaInstaller, mappers, DataLoader, Seeder
 - `ats.ui`: Menu (console UI and start-up)

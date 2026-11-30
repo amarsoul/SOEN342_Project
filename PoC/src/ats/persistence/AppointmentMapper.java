@@ -103,6 +103,55 @@ public class AppointmentMapper extends Mapper {
                 additionalNotes, id(a, "appointment")) == 1;
     }
 
+    // ---------------------------------------------------- Confirm Pending Appointment
+
+    // true if the stored request is still pending (Requested, no number), i.e. not confirmed or rejected
+    // by another program
+    public boolean isStillPending(Appointment a) {
+        return exists("check the appointment request", "SELECT 1 FROM appointments WHERE id = ? "
+                + "AND status = 'REQUESTED' AND appointment_number IS NULL", id(a, "appointment request"));
+    }
+
+    // confirmation: the professional, slot, times, number and referral of the selection, and Requested ->
+    // Confirmed, only if the row is still pending; then the resources it needs. The follow-up link,
+    // the booked-by account and the preferred time frame are not touched. UNIQUE(time_slot_id) and the
+    // slot triggers are the final guards. Returns false if the request is no longer pending.
+    public boolean confirmPending(Appointment a) {
+        String what = "confirm the appointment request";
+        long id = id(a, "appointment request");
+        if (execute(what, "UPDATE appointments SET appointment_number = ?, status = 'CONFIRMED', professional_id = ?, "
+                        + "time_slot_id = ?, referral_id = ?, appointment_date = ?, start_time = ?, end_time = ? "
+                        + "WHERE id = ? AND status = 'REQUESTED' AND appointment_number IS NULL",
+                a.getAppointmentNumber(), id(a.getProfessional(), "professional"), id(a.getTimeSlot(), "time slot"),
+                idOrNull(a.getReferral(), "referral"), a.getDate(), a.getStartTime(), a.getEndTime(), id) != 1) {
+            return false;
+        }
+        for (Resource r : a.getResources()) {
+            execute("allocate " + r.getName() + " to " + a.getAppointmentNumber(),
+                    "INSERT INTO appointment_resources(appointment_id, resource_id) VALUES (?, ?)", id, id(r, r.getName()));
+        }
+        return true;
+    }
+
+    // rejection: Requested -> Cancelled, only if the row is still pending. A cancelled appointment holds no
+    // slot and no resources (CO29 rule of the schema); the follow-up link stays. Returns false if the
+    // request is no longer pending.
+    public boolean rejectPending(Appointment a) {
+        long id = id(a, "appointment request");
+        if (execute("reject the appointment request", "UPDATE appointments SET status = 'CANCELLED', time_slot_id = NULL "
+                + "WHERE id = ? AND status = 'REQUESTED' AND appointment_number IS NULL", id) != 1) {
+            return false;
+        }
+        execute("free the resources of the rejected request", "DELETE FROM appointment_resources WHERE appointment_id = ?", id);
+        return true;
+    }
+
+    // the highest stored A<n> number (0 if none); read inside the confirmation transaction
+    public int highestNumber() {
+        return (int) queryLong("read the appointment numbers", "SELECT COALESCE(MAX(CAST(SUBSTR(appointment_number, 2) "
+                + "AS INTEGER)), 0) FROM appointments WHERE appointment_number GLOB 'A[0-9]*'");
+    }
+
     // ---------------------------------------------------- CO5 re-checks against the database
 
     // true if a stored appointment already occupies the slot

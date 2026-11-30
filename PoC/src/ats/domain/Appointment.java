@@ -415,6 +415,60 @@ w.accept(this);
 
 
 
+// Confirm Pending Appointment: requested earlier (Request Appointment, or a follow-up from CO12), stored,
+// and still waiting for staff: status Requested and no number yet
+public boolean isPendingRequest() {
+return status == AppointmentStatus.REQUESTED && appointmentNumber == null && !isNew();
+}
+
+
+public void checkPendingRequest() {
+if (!isPendingRequest()) {
+throw new DomainException("this appointment request is " + status
++ (appointmentNumber == null ? "" : " (" + appointmentNumber + ")") + ", not pending");
+}
+}
+
+
+// the preferred time frame "YYYY-MM-DD to YYYY-MM-DD" as {from, to}, or null if it has another form
+public LocalDate[] preferredDates() {
+if (preferredTimeFrame == null) {
+return null;
+}
+String[] parts = preferredTimeFrame.trim().split("\\s+to\\s+");
+try {
+if (parts.length == 2) {
+LocalDate from = LocalDate.parse(parts[0].trim());
+LocalDate to = LocalDate.parse(parts[1].trim());
+return from.isAfter(to) ? null : new LocalDate[]{from, to};
+}
+} catch (java.time.format.DateTimeParseException e) {
+// another form: no date range
+}
+return null;
+}
+
+
+// Confirm Pending Appointment, rejection: Requested -> Cancelled. A slot held by the request is freed;
+// the follow-up link (Requests-follow-up) is kept as history.
+public void reject() {
+checkPendingRequest();
+releaseSlot();
+status = AppointmentStatus.CANCELLED;
+}
+
+
+// one line for the list of pending requests (no clinical content)
+public String pendingDescription() {
+return patient.getPatientId() + " " + patient.getFullName()
++ ", " + (serviceType == null ? "-" : serviceType.getId() + " " + serviceType.getName())
++ ", preferred " + (preferredTimeFrame == null ? "-" : preferredTimeFrame)
++ (followUpOf == null ? "" : ", follow-up of appointment " + followUpOf.getAppointment().getAppointmentNumber()
++ " (" + followUpOf.getAppointment().getProfessional().getFullName() + ", " + followUpOf.getDate() + ")")
++ ", requested by " + bookedBy.getUsername();
+}
+
+
 // free the slot if book is cancelled or rescheduled
 public void releaseSlot() {
     
@@ -438,7 +492,10 @@ return "Patient: " + patient.getFullName()
 + "\n  Professional: " + (professional == null ? "-" : professional.getProfession() + " " + professional.getFullName())
 + "\n  Location: " + (timeSlot == null ? "-" : timeSlot.getLocation().getName())
 + "\n  Date and time: " + (timeSlot == null ? "-" : date + " " + startTime + "-" + timeSlot.getEndTime())
-+ (referral == null ? "" : "\n  Referral: " + referral.getReferralNumber())
++ (referral == null ? "" : "\n  Referral: " + referral.getReferralNumber()
++ (referral.getPriority() == null ? "" : ", priority " + referral.getPriority())
++ (referral.getIssuedBy() == null ? "" : ", from " + (referral.getIssuedBy().isExternal() ? "external physician " : "")
++ referral.getIssuedBy().getFullName()))
 + "\n  Status: " + status + (appointmentNumber == null ? "" : "\n  Appointment number: " + appointmentNumber);
 }
 

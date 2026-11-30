@@ -12,8 +12,8 @@ import java.util.Map;
 
 // referrals <-> Referral. Only submitted referrals are stored (D-19): a Draft is refused, and so is a
 // referral without its referring professional (OCL rule 2), its priority, or a requested specialty or
-// professional (OCL rule 3). Issuing referrals (UC3) is Phase 3b; this mapper only stores, loads and
-// schedules them.
+// professional (OCL rule 3). UC3 (CO18) and Record External Referral insert them; CO5 and Confirm Pending
+// Appointment schedule them.
 public class ReferralMapper extends Mapper {
 
     public ReferralMapper(Database db) {
@@ -54,6 +54,12 @@ public class ReferralMapper extends Mapper {
         }
         execute(what, "UPDATE referrals SET status = 'SCHEDULED' WHERE id = ? AND status = 'OPEN'", id);
         return true;
+    }
+
+    // the highest stored R<n> number (0 if none); read inside the CO18 / Record External Referral transaction
+    public int highestNumber() {
+        return (int) queryLong("read the referral numbers", "SELECT COALESCE(MAX(CAST(SUBSTR(referral_number, 2) "
+                + "AS INTEGER)), 0) FROM referrals WHERE referral_number GLOB 'R[0-9]*'");
     }
 
     public Map<Long, Referral> loadAll(Map<Long, Patient> patients, Map<Long, HealthcareProfessional> professionals,

@@ -25,6 +25,9 @@ import java.util.Set;
 // Phase 3a: the current user can be changed (demo account selector, no password, D-08) and every
 // operation checks the user's role here, whatever the menu shows. Clinical information (CO7-CO13) is
 // only for the healthcare professional the appointment is scheduled with.
+// Phase 3b: UC3 Issue Referral (CO14-CO19), Record External Referral, referral use in UC1 and Confirm
+// Pending Appointment, with the same rules: role checked here, one transaction per change, rechecks
+// against the database inside the transaction, reload on failure.
 public class Console {
 
     private final Database db;
@@ -42,6 +45,12 @@ public class Console {
     private Patient arrivalPatient;
     // UC2: the consultation underway in this session (stored in the database since CO7)
     private Consultation currentConsultation;
+    // UC3: the Draft referral of this session (not stored: the schema has no DRAFT status, D-19)
+    private Referral currentReferral;
+    // Confirm Pending Appointment: the last list shown, the selected request and the slots proposed for it
+    private List<Appointment> pendingList = List.of();
+    private Appointment currentPending;
+    private final Set<String> pendingProposedSlots = new HashSet<>();
     private boolean broken = false;
 
     public Console(Database db, Registries registries, UserAccount currentUser) {
@@ -538,6 +547,13 @@ public class Console {
         requireAdministrative("create user accounts");
         HealthcareProfessional hp = reg.professionals().find(professionalId);
         if (hp == null) {
+            for (HealthcareProfessional ep : reg.professionals().getExternals()) {
+                if (professionalId != null && (ep.getId().equalsIgnoreCase(professionalId.trim())
+                        || ep.getLicenceNumber().equalsIgnoreCase(professionalId.trim()))) {
+                    throw new DomainException(ep.getId() + " " + ep.getFullName() + " is an external physician; "
+                            + "external physicians do not use the system and get no account");
+                }
+            }
             throw new DomainException("no professional with id " + professionalId);
         }
         for (UserAccount u : reg.users().getAll()) {
@@ -737,7 +753,7 @@ public class Console {
     }
 
     // CO12: a follow-up appointment with status Requested, linked to the consultation. It has no slot,
-    // no professional and no number; staff confirm it later (Confirm Pending Appointment, not in this phase).
+    // no professional and no number; staff confirm or reject it later (Confirm Pending Appointment).
     // preferredTimeFrame: "YYYY-MM-DD to YYYY-MM-DD"; at least one provider must have a free slot in it.
     public Appointment requestFollowUp(String serviceTypeId, String preferredTimeFrame) {
         Consultation c = requireConsultation();
@@ -924,6 +940,498 @@ public class Console {
         return s.toString();
     }
 
+
+    // ------------- UC3 issue referral (Healthcare Professional practising at the clinic) -------------
+
+    // CO14: a Draft referral for the patient, issued by the current professional; returns the summary.
+    // An earlier unfinished draft is discarded (nothing of it was stored).
+    public String startReferral(String patientId) {
+        HealthcareProfessional hp = requireReferringProfessional();
+        Patient p = patientId == null ? null : reg.patients().find(patientId);
+        if (p == null) {
+            throw new DomainException("no patient with id " + patientId);
+        }
+        currentReferral = Referral.draft(p, hp, SystemDate.today());
+        return p.getSummary();
+    }
+
+    // CO15: the specialty must be practised by a professional at a clinic location (4a otherwise);
+    // returns those professionals
+    public List<HealthcareProfessional> setRequestedSpecialty(String specialty) {
+        Referral r = requireDraft();
+        MedicalSpecialty ms = offeredSpecialty(specialty);
+        r.setRequestedSpecialty(ms);
+        return reg.professionals().practising(ms);
+    }
+
+    // CO16: a specific professional, who must practise at the clinic (3a)
+    public HealthcareProfessional setRequestedProfessional(String professionalId) {
+        Referral r = requireDraft();
+        HealthcareProfessional hp = clinicProfessional(professionalId);
+        r.setRequestedProfessional(hp);
+        return hp;
+    }
+
+    // CO17
+    public void enterReferralDetails(String clinicalReason, Priority priority) {
+        requireDraft().enterDetails(clinicalReason, priority);
+    }
+
+    // UC3 6b, for the menu: the patient's active referrals for the same specialty or professional (the
+    // clinical reason only of those the professional may read)
+    public List<ReferralView> getSimilarActiveReferrals() {
+        return views(reg.referrals().similarActive(requireDraft()));
+    }
+
+    // CO18 without confirming 6b: a ReferralWarning is thrown if a similar active referral exists
+    public String submitReferral() {
+        return submitReferral(false);
+    }
+
+    // CO18: the draft becomes Open with a new number R<n>, and is stored with its log entry (one
+    // transaction). If anything fails, nothing is stored and the draft stays in the session to be corrected.
+    // submitDespiteActiveReferral: the professional saw the 6b warning and submits anyway.
+    public String submitReferral(boolean submitDespiteActiveReferral) {
+        Referral r = requireDraft();
+        String missing = r.missingInformation();
+        if (missing != null) {
+            throw new DomainException(missing);
+        }
+        if (r.getRequestedSpecialty() != null) {
+            offeredSpecialty(r.getRequestedSpecialty().getName());   // still offered (4a)
+        }
+        if (r.getRequestedProfessional() != null && !r.getRequestedProfessional().practisesAtClinic()) {
+            throw new DomainException(r.getRequestedProfessional().getFullName() + " no longer practises at the clinic");
+        }
+        List<Referral> similar = reg.referrals().similarActive(r);
+        if (!similar.isEmpty() && !submitDespiteActiveReferral) {
+            throw new ReferralWarning(views(similar));
+        }
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "issue referral", "Referral", r.getPatient());
+        String number = persist(() -> db.inTransaction(c -> {
+            String n = reg.referrals().nextReferralNumber(mappers.referrals.highestNumber());
+            r.submit(n);
+            mappers.referrals.insert(r);
+            mappers.activityLog.insert(entry);
+            return n;
+        }));
+        reg.referrals().register(r);
+        reg.activityLog().add(entry);
+        currentReferral = null;
+        return "Referral " + number + " issued (OPEN): " + r.describe();
+    }
+
+    // CO19: the draft is forgotten; it was never stored and used no number
+    public void cancelReferral() {
+        currentReferral = null;
+    }
+
+    public Referral getCurrentReferral() {
+        return currentReferral;
+    }
+
+    private HealthcareProfessional requireReferringProfessional() {
+        checkUsable();
+        HealthcareProfessional hp = currentUser.getProfessional();
+        if (hp == null || !hp.practisesAtClinic()) {
+            throw new DomainException("access denied: only a healthcare professional practising at the clinic "
+                    + "can issue referrals");
+        }
+        return hp;
+    }
+
+    private Referral requireDraft() {
+        HealthcareProfessional hp = requireReferringProfessional();
+        if (currentReferral == null) {
+            throw new DomainException("start a referral first");
+        }
+        if (currentReferral.getIssuedBy() != hp) {
+            throw new DomainException("access denied: this referral is issued by another professional");
+        }
+        return currentReferral;
+    }
+
+    // a specialty (by name or code) practised by a clinic professional at a clinic location (CO15 (G))
+    private MedicalSpecialty offeredSpecialty(String specialty) {
+        MedicalSpecialty ms = specialty == null || specialty.isBlank() ? null : findSpecialtyByNameOrCode(specialty);
+        if (ms == null) {
+            throw new DomainException("no specialty " + (specialty == null ? "" : specialty.trim()));
+        }
+        if (reg.professionals().practising(ms).isEmpty()) {
+            throw new DomainException(ms.getName() + " is not offered at the clinic (no professional practises it "
+                    + "at a clinic location); choose another specialty or cancel the referral");
+        }
+        return ms;
+    }
+
+    // a clinic professional (by HP code or licence number) who practises at a clinic location
+    private HealthcareProfessional clinicProfessional(String professionalId) {
+        HealthcareProfessional hp = professionalId == null || professionalId.isBlank() ? null
+                : reg.professionals().find(professionalId);
+        if (hp == null) {
+            if (professionalId != null && !professionalId.isBlank()
+                    && reg.professionals().findExternal(professionalId) != null) {
+                throw new DomainException(professionalId.trim() + " is an external physician; a referral can only "
+                        + "request a professional practising at the clinic");
+            }
+            throw new DomainException("no professional with id " + (professionalId == null ? "" : professionalId.trim()));
+        }
+        if (!hp.practisesAtClinic()) {
+            throw new DomainException(hp.getFullName() + " does not practise at the clinic");
+        }
+        return hp;
+    }
+
+    private MedicalSpecialty findSpecialtyByNameOrCode(String specialty) {
+        MedicalSpecialty ms = reg.specialties().find(specialty);
+        if (ms != null) {
+            return ms;
+        }
+        for (MedicalSpecialty m : reg.specialties().getAll()) {
+            if (m.getCode() != null && m.getCode().equalsIgnoreCase(specialty.trim())) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+
+
+    // ------------- Record External Referral (Administrative Staff) -------------
+
+    // what staff copy from the referral received from an external physician. The physician is identified
+    // by licence number; names and practice address are needed only for a physician not yet recorded.
+    // A requested specialty, a requested professional or both.
+    public record ExternalReferral(String patientId, String licenceNumber, String physicianFirstName,
+                                   String physicianLastName, String practiceAddress, String specialty,
+                                   String professionalId, String clinicalReason, Priority priority,
+                                   LocalDate dateIssued) {}
+
+    // the external physician already recorded with this licence number, or null (lookup for the menu)
+    public HealthcareProfessional findExternalPhysician(String licenceNumber) {
+        requireAdministrative("record external referrals");
+        return licenceNumber == null || licenceNumber.isBlank() ? null
+                : reg.professionals().findExternal(licenceNumber);
+    }
+
+    // staff transcribe a referral already issued by an external physician: it is saved as OPEN, issued by
+    // the physician, recorded by the current user, with a new R<n> number and a log entry. A physician not
+    // yet known is saved in the same transaction (is_external = 1). Nothing is invented: incomplete data
+    // is refused with the reason.
+    public String recordExternalReferral(ExternalReferral form) {
+        requireAdministrative("record external referrals");
+        if (form == null) {
+            throw new DomainException("the referral is missing");
+        }
+        Patient p = form.patientId() == null ? null : reg.patients().find(form.patientId());
+        if (p == null) {
+            throw new DomainException("no patient with id " + form.patientId());
+        }
+        String licence = form.licenceNumber() == null ? "" : form.licenceNumber().trim();
+        if (licence.isEmpty()) {
+            throw new DomainException("the licence number of the referring physician is required");
+        }
+        if (!licence.matches("[A-Za-z0-9-]{1,20}")) {
+            throw new DomainException("a licence number has 1 to 20 letters, digits or '-'");
+        }
+        HealthcareProfessional physician = reg.professionals().findByLicence(licence);
+        boolean newPhysician = physician == null;
+        if (physician != null && !physician.isExternal()) {
+            throw new DomainException("licence " + licence + " belongs to clinic professional " + physician.getId() + " "
+                    + physician.getFullName() + "; a clinic professional issues referrals through Issue Referral");
+        }
+        if (newPhysician) {
+            if (blank(form.physicianFirstName()) || blank(form.physicianLastName())) {
+                throw new DomainException("the first and last name of the referring physician are required (licence "
+                        + licence + " is not recorded yet)");
+            }
+            physician = reg.professionals().newExternalPhysician(licence, form.physicianFirstName(),
+                    form.physicianLastName(), blank(form.practiceAddress()) ? null : form.practiceAddress().trim());
+        } else {
+            checkSamePhysician(physician, form);
+        }
+        MedicalSpecialty ms = blank(form.specialty()) ? null : offeredSpecialty(form.specialty());
+        HealthcareProfessional requested = blank(form.professionalId()) ? null : clinicProfessional(form.professionalId());
+        if (ms == null && requested == null) {
+            throw new DomainException("the referral must request a specialty or a professional");
+        }
+        if (form.dateIssued() == null) {
+            throw new DomainException("the date the referral was issued is required");
+        }
+        if (form.dateIssued().isAfter(SystemDate.today())) {
+            throw new DomainException("the date issued " + form.dateIssued() + " is in the future");
+        }
+        Referral r = Referral.received(p, physician, currentUser, ms, requested, form.clinicalReason(),
+                form.priority(), form.dateIssued());
+        HealthcareProfessional ep = physician;
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "record external referral", "Referral", p);
+        String number = persist(() -> db.inTransaction(c -> {
+            if (newPhysician) {
+                mappers.professionals.insert(ep);
+            }
+            String n = reg.referrals().nextReferralNumber(mappers.referrals.highestNumber());
+            r.submit(n);
+            mappers.referrals.insert(r);
+            mappers.activityLog.insert(entry);
+            return n;
+        }));
+        if (newPhysician) {
+            reg.professionals().register(ep);
+        }
+        reg.referrals().register(r);
+        reg.activityLog().add(entry);
+        return "External referral " + number + " recorded (OPEN): " + r.describe();
+    }
+
+    // a known physician: what was typed must agree with what is recorded (nothing is overwritten)
+    private static void checkSamePhysician(HealthcareProfessional ep, ExternalReferral form) {
+        boolean sameName = (blank(form.physicianFirstName()) || ep.getFirstName().equalsIgnoreCase(form.physicianFirstName().trim()))
+                && (blank(form.physicianLastName()) || ep.getLastName().equalsIgnoreCase(form.physicianLastName().trim()));
+        if (!sameName) {
+            throw new DomainException("licence " + ep.getLicenceNumber() + " is recorded for " + ep.getFullName()
+                    + "; check the licence number or the name");
+        }
+        // the recorded details are not changed in this workflow, so an address that differs, or one given
+        // for a physician recorded without an address, is refused rather than silently dropped
+        if (!blank(form.practiceAddress()) && ep.getPracticeAddress() == null) {
+            throw new DomainException("licence " + ep.getLicenceNumber() + " is recorded without a practice address; "
+                    + "the details of a recorded physician are not changed here, so leave the address empty");
+        }
+        if (!blank(form.practiceAddress())
+                && !ep.getPracticeAddress().equalsIgnoreCase(form.practiceAddress().trim())) {
+            throw new DomainException("licence " + ep.getLicenceNumber() + " is recorded with the practice address "
+                    + ep.getPracticeAddress() + "; leave the address empty to keep it");
+        }
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    // the referrals of a patient (staff and professionals), for example before booking a referral-only
+    // service. Staff get the number, request, priority, status, referring professional and appointments,
+    // never the clinical reason; a professional gets the reason only where mayReadClinicalReason allows.
+    public List<ReferralView> getReferralsOf(String patientId) {
+        requireStaffOrProfessional("view referrals");
+        Patient p = patientId == null ? null : reg.patients().find(patientId);
+        if (p == null) {
+            throw new DomainException("no patient with id " + patientId);
+        }
+        return views(p.getReferrals());
+    }
+
+    private List<ReferralView> views(List<Referral> referrals) {
+        return referrals.stream().map(r -> ReferralView.of(r, mayReadClinicalReason(r))).toList();
+    }
+
+    // the clinical reason of a referral is for the clinic professional who issued it, the professional it
+    // requests, and a professional with an appointment booked with it (the receiving professional).
+    // Administrative staff, including the one who transcribed an external referral, do not get it.
+    private boolean mayReadClinicalReason(Referral r) {
+        HealthcareProfessional me = currentUser.getProfessional();
+        if (me == null || me.isExternal()) {
+            return false;
+        }
+        if (r.getIssuedBy() == me || r.getRequestedProfessional() == me) {
+            return true;
+        }
+        for (Appointment a : r.getAppointments()) {
+            if (a.getProfessional() == me) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
+
+    // ------------- Confirm Pending Appointment (Administrative Staff) -------------
+
+    // the appointments requested earlier and still pending (follow-up requests from CO12), oldest first
+    public List<Appointment> listPendingAppointments() {
+        requireAdministrative("confirm pending appointments");
+        cancelPendingSelection();
+        pendingList = List.copyOf(reg.appointments().findPending(currentAppointment));
+        return pendingList;
+    }
+
+    // selects request number `position` (1, 2, ...) of the last list; returns what staff need to decide
+    public String selectPendingAppointment(int position) {
+        requireAdministrative("confirm pending appointments");
+        cancelPendingSelection();
+        if (pendingList.isEmpty()) {
+            throw new DomainException("list the pending appointment requests first");
+        }
+        if (position < 1 || position > pendingList.size()) {
+            throw new DomainException("choose a request from 1 to " + pendingList.size());
+        }
+        Appointment a = pendingList.get(position - 1);
+        a.checkPendingRequest();
+        currentPending = a;
+        return pendingDetails(a);
+    }
+
+    // the bookable slots for the request's service inside its preferred time frame (from today on)
+    public List<TimeSlot> searchSlotsForPending() {
+        Appointment a = requirePending();
+        a.releaseSlot();   // a slot chosen earlier for this request is not kept
+        pendingProposedSlots.clear();
+        LocalDate[] range = pendingRange(a);
+        List<TimeSlot> slots = new ArrayList<>();
+        for (HealthcareProfessional hp : a.getServiceType().getProviders()) {
+            slots.addAll(hp.getBookableSlots(range[0], range[1], a.getServiceType(), a));
+        }
+        slots.sort(TimeSlots.BY_DATE_AND_TIME);
+        if (slots.isEmpty()) {
+            throw new DomainException("no slots available for " + a.getServiceType().getName() + " from " + range[0]
+                    + " to " + range[1] + "; reject the request or try again later");
+        }
+        for (TimeSlot ts : slots) {
+            pendingProposedSlots.add(key(ts.getId()));
+        }
+        return slots;
+    }
+
+    // holds one of the proposed slots for the request (same rules as CO4: provided by the professional,
+    // still bookable, referral, waiting list offer, resources); returns the appointment details
+    public String selectSlotForPending(String slotId) {
+        Appointment a = requirePending();
+        TimeSlot ts = slotId == null ? null : reg.timeSlots().find(slotId);
+        if (ts == null) {
+            throw new DomainException("no time slot with id " + slotId);
+        }
+        if (!pendingProposedSlots.contains(key(ts.getId()))) {
+            throw new DomainException("slot " + ts.getId() + " is not in the proposed list for "
+                    + a.getPreferredTimeFrame());
+        }
+        checkInRange(a, ts);
+        if (!a.selectSlot(ts)) {
+            throw new DomainException(a.rejectionReason(ts));
+        }
+        return a.details();
+    }
+
+    // confirmation: rechecked in the database (still pending, slot free, offers, resources, referral),
+    // then number, slot, professional, times, Confirmed, resources, referral Scheduled and the log entry,
+    // all in one transaction. The follow-up link is kept.
+    public String confirmPendingAppointment() {
+        Appointment a = requirePending();
+        TimeSlot ts = a.getTimeSlot();
+        if (ts == null) {
+            throw new DomainException("select a time slot first");
+        }
+        checkInRange(a, ts);
+        if (!ts.getProfessional().provides(a.getServiceType())) {
+            throw new DomainException(ts.getProfessional().getFullName() + " does not provide " + a.getServiceType().getName());
+        }
+        WaitingListEntry offer = ts.getOffer();
+        Referral referral = a.getReferral();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "confirm pending appointment", "Appointment",
+                a.getPatient());
+        String number = persist(() -> db.inTransaction(c -> {
+            if (!mappers.appointments.isStillPending(a)) {
+                throw notPending();
+            }
+            recheckBooking(a, ts);
+            String n = reg.appointments().nextAppointmentNumber(mappers.appointments.highestNumber());
+            a.confirm(n);
+            if (!mappers.appointments.confirmPending(a)) {
+                throw notPending();
+            }
+            if (referral != null && !mappers.referrals.markScheduled(referral)) {
+                throw new DomainException("referral " + referral.getReferralNumber() + " is no longer valid");
+            }
+            if (offer != null && offer.concerns(a.getPatient())) {
+                mappers.waitingList.markScheduled(offer, a);
+            }
+            mappers.activityLog.insert(entry);
+            return n;
+        }));
+        reg.activityLog().add(entry);
+        currentPending = null;
+        pendingList = List.of();
+        pendingProposedSlots.clear();
+        return "Appointment " + number + " confirmed.\n  " + a.details();
+    }
+
+    // rejection: Requested -> Cancelled (not deleted), any held slot freed, the follow-up link kept, logged
+    public String rejectPendingAppointment() {
+        Appointment a = requirePending();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "reject pending appointment", "Appointment",
+                a.getPatient());
+        persist(() -> db.inTransaction(c -> {
+            if (!mappers.appointments.rejectPending(a)) {
+                throw notPending();
+            }
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        a.reject();
+        reg.activityLog().add(entry);
+        currentPending = null;
+        pendingList = List.of();
+        pendingProposedSlots.clear();
+        return "The request for " + a.getPatient().getFullName() + " (" + a.getServiceType().getName()
+                + ") is CANCELLED.";
+    }
+
+    // leaves the selected request without a decision: a slot held for it is released, nothing is stored
+    public void cancelPendingSelection() {
+        if (currentPending != null) {
+            currentPending.releaseSlot();
+        }
+        currentPending = null;
+        pendingProposedSlots.clear();
+    }
+
+    public Appointment getCurrentPending() {
+        return currentPending;
+    }
+
+    private Appointment requirePending() {
+        requireAdministrative("confirm pending appointments");
+        if (currentPending == null) {
+            throw new DomainException("select a pending appointment request first");
+        }
+        currentPending.checkPendingRequest();
+        return currentPending;
+    }
+
+    private static DomainException notPending() {
+        return new DomainException("this appointment request was already confirmed or rejected in another session");
+    }
+
+    // the preferred time frame, from today on
+    private static LocalDate[] pendingRange(Appointment a) {
+        LocalDate[] range = a.preferredDates();
+        if (range == null) {
+            throw new DomainException("the request has no preferred date range (" + a.getPreferredTimeFrame() + ")");
+        }
+        if (range[1].isBefore(SystemDate.today())) {
+            throw new DomainException("the preferred time frame " + a.getPreferredTimeFrame()
+                    + " is over; reject the request");
+        }
+        LocalDate from = range[0].isBefore(SystemDate.today()) ? SystemDate.today() : range[0];
+        return new LocalDate[]{from, range[1]};
+    }
+
+    private static void checkInRange(Appointment a, TimeSlot ts) {
+        LocalDate[] range = pendingRange(a);
+        if (ts.getDate().isBefore(range[0]) || ts.getDate().isAfter(range[1])) {
+            throw new DomainException("slot " + ts.getId() + " (" + ts.getDate() + ") is outside the preferred time frame "
+                    + a.getPreferredTimeFrame());
+        }
+    }
+
+    private static String pendingDetails(Appointment a) {
+        ServiceType st = a.getServiceType();
+        return "Request: " + a.pendingDescription()
+                + "\n  Service: " + st.getId() + " " + st.getName() + " (" + st.getDurationMinutes() + " min"
+                + (st.isRequiresReferral() ? ", referral required" : "") + ")"
+                + "\n  Preferred time frame: " + a.getPreferredTimeFrame()
+                + "\n  Status: " + a.getStatus();
+    }
+
     private void requireAdministrative(String operation) {
         checkUsable();
         if (!currentUser.role().isAdministrative()) {
@@ -946,6 +1454,9 @@ public class Console {
         currentAvailability = null;
         arrivalPatient = null;
         currentConsultation = null;
+        currentReferral = null;
+        cancelPendingSelection();
+        pendingList = List.of();
     }
 
 
@@ -979,15 +1490,22 @@ public class Console {
     private void recover(RuntimeException failure) {
         String consultationOf = currentConsultation == null ? null
                 : currentConsultation.getAppointment().getAppointmentNumber();
+        Referral draft = currentReferral;
         currentAppointment = null;
         currentAvailability = null;
         proposedSlots.clear();
         arrivalPatient = null;
         currentConsultation = null;
+        currentReferral = null;
+        currentPending = null;
+        pendingList = List.of();
+        pendingProposedSlots.clear();
         try {
             Registries fresh = loader.load();
             currentUser = findUser(fresh, username);
             reg = fresh;
+            // UC3: a draft that failed to be submitted is kept, rebuilt on the fresh objects, to be corrected
+            currentReferral = draft == null ? null : rebuildDraft(draft, fresh);
             // an underway consultation is stored: keep working on it if the database still says so
             Appointment a = fresh.appointments().find(consultationOf);
             if (a != null && a.getConsultation() != null && a.getConsultation().isUnderway()
@@ -998,6 +1516,33 @@ public class Console {
             failure.addSuppressed(reloadFailure);
             broken = true;
         }
+    }
+
+    // the draft again, on the reloaded registries, as a Draft without number; null if its patient or
+    // issuer is gone
+    private Referral rebuildDraft(Referral old, Registries fresh) {
+        Patient p = fresh.patients().find(old.getPatient().getPatientId());
+        HealthcareProfessional issuer = fresh.professionals().find(old.getIssuedBy().getId());
+        if (p == null || issuer == null || issuer != currentUser.getProfessional() || !issuer.practisesAtClinic()) {
+            return null;
+        }
+        Referral r = Referral.draft(p, issuer, old.getDateIssued());
+        if (old.getRequestedSpecialty() != null) {
+            MedicalSpecialty ms = fresh.specialties().find(old.getRequestedSpecialty().getName());
+            if (ms != null) {
+                r.setRequestedSpecialty(ms);
+            }
+        }
+        if (old.getRequestedProfessional() != null) {
+            HealthcareProfessional hp = fresh.professionals().find(old.getRequestedProfessional().getId());
+            if (hp != null && hp.practisesAtClinic()) {
+                r.setRequestedProfessional(hp);
+            }
+        }
+        if (old.getClinicalReason() != null && old.getPriority() != null) {
+            r.enterDetails(old.getClinicalReason(), old.getPriority());
+        }
+        return r;
     }
 
     private void checkUsable() {
@@ -1050,6 +1595,10 @@ public class Console {
 
     public List<HealthcareProfessional> getProfessionals() {
         return reg.professionals().getAll();
+    }
+
+    public List<MedicalSpecialty> getSpecialties() {
+        return reg.specialties().getAll();
     }
 
     // the stored activity log (loaded when asked, it is not kept in memory at start-up)

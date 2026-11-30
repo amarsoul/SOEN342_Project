@@ -45,6 +45,9 @@ public List<ResourceRequirement> getRequirements() {
 }
 
 public void addProvider(HealthcareProfessional hp) {
+    if (hp.isExternal()) {
+        throw new DomainException("external physician " + hp.getFullName() + " does not provide clinic services");
+    }
     if (!providers.contains(hp)) {
         providers.add(hp);
     }

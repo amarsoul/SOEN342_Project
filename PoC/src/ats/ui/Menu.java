@@ -1,5 +1,6 @@
 package ats.ui;
 import ats.controller.Console;
+import ats.controller.ReferralView;
 import ats.domain.*;
 import ats.persistence.Database;
 import ats.persistence.PersistenceException;
@@ -183,6 +184,18 @@ public class Menu {
                     case "10":
                         switchUser();
                         break;
+                    case "11":
+                        issueReferral();
+                        break;
+                    case "12":
+                        recordExternalReferral();
+                        break;
+                    case "13":
+                        pendingAppointments();
+                        break;
+                    case "14":
+                        viewReferrals();
+                        break;
                     case "0":
                         running = false;
                         break;
@@ -226,6 +239,16 @@ public class Menu {
             System.out.println("9. View a consultation");
         }
         System.out.println("10. Switch user (demo, no password)");
+        if (role == Role.HEALTHCARE_PROFESSIONAL) {
+            System.out.println("11. Issue a referral (UC3)");
+        }
+        if (role.isAdministrative()) {
+            System.out.println("12. Record an external referral");
+            System.out.println("13. Confirm or reject a pending appointment request");
+        }
+        if (role.isAdministrative() || role == Role.HEALTHCARE_PROFESSIONAL) {
+            System.out.println("14. View a patient's referrals");
+        }
         System.out.println("0. Exit");
     }
 
@@ -326,6 +349,203 @@ public class Menu {
         }
     }
 
+
+
+    // UC3: the draft stays in this sub-menu until it is submitted or cancelled; an error (missing
+    // information, specialty not offered, a failed save) keeps the draft so it can be corrected
+    private void issueReferral() {
+        String patientId = findPatientId();
+        System.out.println("Referral for " + console.startReferral(patientId));
+        try {
+            while (console.getCurrentReferral() != null) {
+                System.out.println();
+                System.out.println("Draft: " + console.getCurrentReferral().describe());
+                System.out.println("  1. Requested specialty");
+                System.out.println("  2. Requested professional");
+                System.out.println("  3. Clinical reason and priority");
+                System.out.println("  4. Submit the referral");
+                System.out.println("  0. Cancel the referral (nothing is saved)");
+                String choice = ask("Referral choice");
+                try {
+                    switch (choice) {
+                        case "1" -> {
+                            for (MedicalSpecialty ms : console.getSpecialties()) {
+                                System.out.println("  " + ms.getName());
+                            }
+                            List<HealthcareProfessional> hps = console.setRequestedSpecialty(ask("Specialty"));
+                            System.out.println("Professionals practising it at the clinic:");
+                            for (HealthcareProfessional hp : hps) {
+                                System.out.println("  " + hp);
+                            }
+                        }
+                        case "2" -> {
+                            for (HealthcareProfessional hp : console.getProfessionals()) {
+                                System.out.println("  " + hp);
+                            }
+                            System.out.println("Requested professional: "
+                                    + console.setRequestedProfessional(ask("Professional id")));
+                        }
+                        case "3" -> console.enterReferralDetails(ask("Clinical reason"),
+                                parsePriority(ask("Priority (URGENT, HIGH, ROUTINE)")));
+                        case "4" -> submitReferral();
+                        case "0" -> {
+                            console.cancelReferral();
+                            System.out.println("Referral cancelled; nothing was saved.");
+                        }
+                        default -> System.out.println("Invalid choice");
+                    }
+                } catch (DomainException | PersistenceException e) {
+                    System.out.println("Error: " + e.getMessage());
+                }
+            }
+        } catch (RuntimeException e) {
+            console.cancelReferral();
+            throw e;
+        }
+    }
+
+    private void submitReferral() {
+        try {
+            System.out.println(console.submitReferral());
+        } catch (ats.controller.ReferralWarning w) {
+            System.out.println("Warning: " + w.getMessage());
+            if (ask("Submit anyway (y/n)").equalsIgnoreCase("y")) {
+                System.out.println(console.submitReferral(true));
+            } else {
+                console.cancelReferral();
+                System.out.println("Referral cancelled; nothing was saved.");
+            }
+        }
+    }
+
+
+    // Record External Referral: staff copy a referral received from an external physician
+    private void recordExternalReferral() {
+        String patientId = findPatientId();
+        String licence = ask("Licence number of the referring physician");
+        HealthcareProfessional known = console.findExternalPhysician(licence);
+        String first = "";
+        String last = "";
+        String address = "";
+        if (known != null) {
+            System.out.println("Known external physician: " + known);
+        } else {
+            first = ask("Physician first name");
+            last = ask("Physician last name");
+            address = ask("Practice address (Enter if not on the referral)");
+        }
+        for (MedicalSpecialty ms : console.getSpecialties()) {
+            System.out.println("  " + ms.getName());
+        }
+        String specialty = ask("Requested specialty (Enter to skip)");
+        String professional = ask("Requested professional id (Enter to skip)");
+        String reason = ask("Clinical reason");
+        Priority priority = parsePriority(ask("Priority (URGENT, HIGH, ROUTINE)"));
+        LocalDate issued = parseDate(ask("Date issued (YYYY-MM-DD)"));
+        System.out.println(console.recordExternalReferral(new Console.ExternalReferral(patientId, licence, first, last,
+                address, specialty, professional, reason, priority, issued)));
+    }
+
+
+    // Confirm Pending Appointment: list, select, then confirm with a slot or reject
+    private void pendingAppointments() {
+        List<Appointment> pending = console.listPendingAppointments();
+        if (pending.isEmpty()) {
+            System.out.println("No pending appointment requests.");
+            return;
+        }
+        System.out.println("Pending appointment requests:");
+        for (int i = 0; i < pending.size(); i++) {
+            System.out.println("  " + (i + 1) + ". " + pending.get(i).pendingDescription());
+        }
+        String which = ask("Request number (0 to go back)");
+        if (which.equals("0")) {
+            return;
+        }
+        System.out.println(console.selectPendingAppointment(Integer.parseInt(which)));
+        try {
+            String decision = ask("C = confirm with a time slot, R = reject, 0 = back").toUpperCase();
+            if (decision.equals("R")) {
+                if (ask("Reject this request; it becomes CANCELLED (y/n)").equalsIgnoreCase("y")) {
+                    System.out.println(console.rejectPendingAppointment());
+                } else {
+                    console.cancelPendingSelection();
+                }
+                return;
+            }
+            if (!decision.equals("C")) {
+                console.cancelPendingSelection();
+                return;
+            }
+            for (TimeSlot ts : console.searchSlotsForPending()) {
+                System.out.println("  " + ts);
+            }
+            while (true) {
+                String slotId = ask("Slot id (or n to go back)");
+                if (slotId.equalsIgnoreCase("n")) {
+                    console.cancelPendingSelection();
+                    return;
+                }
+                try {
+                    System.out.println(console.selectSlotForPending(slotId));
+                    break;
+                } catch (DomainException e) {
+                    System.out.println("Error: " + e.getMessage());
+                }
+            }
+            if (ask("Confirm (y/n)").equalsIgnoreCase("y")) {
+                System.out.println(console.confirmPendingAppointment());
+            } else {
+                console.cancelPendingSelection();
+                System.out.println("Nothing was changed; the request is still pending.");
+            }
+        } catch (RuntimeException e) {
+            console.cancelPendingSelection();
+            throw e;
+        }
+    }
+
+
+    private void viewReferrals() {
+        String patientId = findPatientId();
+        List<ReferralView> referrals = console.getReferralsOf(patientId);
+        System.out.println("Referrals of " + patientId + ":");
+        for (ReferralView r : referrals) {
+            System.out.println("  " + r.description());
+            for (String a : r.appointments()) {
+                System.out.println("      used by appointment " + a);
+            }
+        }
+        if (referrals.isEmpty()) {
+            System.out.println("  none");
+        }
+    }
+
+    // Search Patient, then the patient id (asked only when several patients match)
+    private String findPatientId() {
+        List<Patient> found = console.searchPatients(ask("Search patient (RAMQ, birth date, phone or name)"));
+        for (Patient p : found) {
+            System.out.println("  " + p);
+        }
+        return found.size() == 1 ? found.get(0).getPatientId() : ask("Patient id");
+    }
+
+    private static Priority parsePriority(String text) {
+        for (Priority p : Priority.values()) {
+            if (p.name().equalsIgnoreCase(text.trim())) {
+                return p;
+            }
+        }
+        throw new DomainException("the priority must be URGENT, HIGH or ROUTINE");
+    }
+
+    private static LocalDate parseDate(String text) {
+        try {
+            return LocalDate.parse(text.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new DomainException("the date must look like 2026-11-30");
+        }
+    }
 
     private void viewConsultation() {
         System.out.println(console.viewConsultation(ask("Appointment number")));

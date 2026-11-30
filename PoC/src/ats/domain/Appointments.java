@@ -44,6 +44,29 @@ return String.format("A%05d", counter);
 
 
 
+// Confirm Pending Appointment: like nextAppointmentNumber, but never below the highest number already
+// stored (read in the same transaction), so another program's appointments are not numbered twice
+public String nextAppointmentNumber(int storedHighest) {
+counter = Math.max(counter, storedHighest) + 1;
+return String.format("A%05d", counter);
+}
+
+
+
+// Confirm Pending Appointment: appointments requested earlier and still waiting (status Requested, no
+// number), oldest first. except is the unfinished UC1 booking of this session, which is not a request.
+public List<Appointment> findPending(Appointment except) {
+List<Appointment> result = new ArrayList<>();
+for (Appointment a : appointments) {
+if (a != except && a.isPendingRequest()) {
+result.add(a);
+}
+}
+return result;
+}
+
+
+
 // the appointment with this number, or null (requested follow-ups have no number yet)
 public Appointment find(String appointmentNumber) {
 if (appointmentNumber == null) {
