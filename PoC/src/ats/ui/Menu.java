@@ -22,8 +22,9 @@ public class Menu {
 
     // default database file, relative to the folder the program is started from (PoC/)
     public static final Path DEFAULT_DATABASE = Path.of("data", "ats.db");
-    // until log in exists (Phase 3a, D-08) the console works as the seeded staff account
-    private static final String USER = "admin";
+    // default account (the seeded staff account); --user selects another existing account.
+    // There is no password: this is a demo account selector, not authentication (D-08).
+    public static final String DEFAULT_USER = "admin";
 
     private final Console console;
     private final Scanner in;
@@ -49,19 +50,21 @@ public class Menu {
     // returns the exit status (0 = normal exit)
     public static int launch(String[] args) {
         Path dbFile = DEFAULT_DATABASE;
+        String user = DEFAULT_USER;
         boolean reset = false;
         try {
             for (int i = 0; i < args.length; i++) {
                 switch (args[i]) {
                     case "--today" -> SystemDate.setToday(LocalDate.parse(value(args, ++i, "--today")));
                     case "--db" -> dbFile = Path.of(value(args, ++i, "--db"));
+                    case "--user" -> user = value(args, ++i, "--user");
                     case "--reset" -> reset = true;
                     default -> throw new IllegalArgumentException("unknown option " + args[i]);
                 }
             }
         } catch (RuntimeException e) {
             System.out.println("Error: " + e.getMessage());
-            System.out.println("Usage: java -jar target/ats.jar [--today YYYY-MM-DD] [--db FILE] [--reset]");
+            System.out.println("Usage: java -jar target/ats.jar [--today YYYY-MM-DD] [--db FILE] [--user USERNAME] [--reset]");
             return 2;
         }
 
@@ -76,7 +79,7 @@ public class Menu {
             } else {
                 System.out.println("Database " + dbFile + " loaded.");
             }
-            Console console = Console.open(db, USER);
+            Console console = Console.open(db, user);
             new Menu(console, in).run();
             return 0;
         } catch (PersistenceException e) {
@@ -138,13 +141,7 @@ public class Menu {
 
         boolean running = true;
         while (running) {
-            System.out.println();
-            System.out.println("1. Import availability from CSV");
-            System.out.println("2. Export availability to CSV");
-            System.out.println("3. Search availability");
-            System.out.println("4. Make availability");
-            System.out.println("5. Book an appointment");
-            System.out.println("0. Exit");
+            printMenu();
 
             String choice;
             try {
@@ -171,6 +168,21 @@ public class Menu {
                     case "5":
                         bookAppointment();
                         break;
+                    case "6":
+                        registerArrival();
+                        break;
+                    case "7":
+                        createProfessionalAccount();
+                        break;
+                    case "8":
+                        consultation();
+                        break;
+                    case "9":
+                        viewConsultation();
+                        break;
+                    case "10":
+                        switchUser();
+                        break;
                     case "0":
                         running = false;
                         break;
@@ -187,6 +199,158 @@ public class Menu {
                 System.out.println("Error: invalid input");
             }
         }
+    }
+
+
+    // the options of the current user's role; Console checks the role again for every operation
+    private void printMenu() {
+        UserAccount u = console.getCurrentUser();
+        Role role = u.role();
+        System.out.println();
+        System.out.println("Current user: " + u + ", " + role + " (demo account selector, no password)");
+        if (role.isAdministrative()) {
+            System.out.println("1. Import availability from CSV");
+            System.out.println("2. Export availability to CSV");
+        }
+        if (role.isAdministrative() || role == Role.HEALTHCARE_PROFESSIONAL) {
+            System.out.println("3. Search availability");
+        }
+        if (role.isAdministrative()) {
+            System.out.println("4. Make availability");
+            System.out.println("5. Book an appointment");
+            System.out.println("6. Register patient arrival");
+            System.out.println("7. Create a professional user account");
+        }
+        if (role == Role.HEALTHCARE_PROFESSIONAL) {
+            System.out.println("8. Start or resume a consultation");
+            System.out.println("9. View a consultation");
+        }
+        System.out.println("10. Switch user (demo, no password)");
+        System.out.println("0. Exit");
+    }
+
+
+    // Register Patient Arrival: search the patient, list today's appointments, select one
+    private void registerArrival() {
+        List<Patient> found = console.searchPatients(ask("Search patient (RAMQ, birth date, phone or name)"));
+        for (Patient p : found) {
+            System.out.println("  " + p);
+        }
+        String patientId = found.size() == 1 ? found.get(0).getPatientId() : ask("Patient id");
+        List<Appointment> today = console.findTodaysAppointments(patientId);
+        System.out.println("Appointments of " + patientId + " today:");
+        for (Appointment a : today) {
+            System.out.println("  " + a.getAppointmentNumber() + "  " + a.getStartTime() + "-" + a.getEndTime() + "  "
+                    + a.getServiceType().getName() + "  " + a.getProfessional().getFullName() + "  " + a.getStatus());
+        }
+        System.out.println(console.registerArrival(ask("Appointment number")));
+    }
+
+
+    private void createProfessionalAccount() {
+        for (HealthcareProfessional hp : console.getProfessionals()) {
+            System.out.println("  " + hp);
+        }
+        UserAccount account = console.createProfessionalAccount(ask("Professional id"), ask("New username"));
+        System.out.println("Account " + account.getUsername() + " created for " + account.getPerson().getFullName()
+                + ". Start the program with --user " + account.getUsername() + " or use option 10.");
+    }
+
+
+    private void switchUser() {
+        for (UserAccount u : console.getUserAccounts()) {
+            System.out.println("  " + u.getUsername() + "  " + u.role() + "  " + u.getPerson().getFullName());
+        }
+        UserAccount u = console.switchUser(ask("Username"));
+        System.out.println("Now working as " + u + ". This selects an account; it is not a log in.");
+    }
+
+
+    // UC2: start (or resume) the consultation, then record it
+    private void consultation() {
+        List<Appointment> mine = console.getMyAppointmentsToday();
+        System.out.println("Your appointments today:");
+        for (Appointment a : mine) {
+            System.out.println("  " + a.getAppointmentNumber() + "  " + a.getStartTime() + "-" + a.getEndTime() + "  "
+                    + a.getPatient().getFullName() + "  " + a.getServiceType().getName() + "  " + a.getStatus());
+        }
+        if (mine.isEmpty()) {
+            System.out.println("  none");
+        }
+        System.out.println(console.startConsultation(ask("Appointment number")));
+
+        while (console.getCurrentConsultation() != null) {
+            System.out.println();
+            System.out.println("Consultation " + console.getCurrentConsultation().getAppointment().getAppointmentNumber());
+            System.out.println("  1. Record observations");
+            System.out.println("  2. Add a diagnosis");
+            System.out.println("  3. Record treatment and follow-up recommendations");
+            System.out.println("  4. Request a follow-up appointment");
+            System.out.println("  5. Complete the consultation (optional additional notes)");
+            System.out.println("  0. Back to the main menu (the consultation stays underway)");
+            String choice = ask("Consultation choice");
+            try {
+                switch (choice) {
+                    case "1" -> {
+                        console.recordObservations(askText("Observations"));
+                        System.out.println("Observations saved.");
+                    }
+                    case "2" -> System.out.println("Diagnosis saved: "
+                            + console.addDiagnosis(ask("Diagnosis code (for example ICD-10)"), ask("Description")));
+                    case "3" -> {
+                        console.recordRecommendations(ask("Treatment recommendations (Enter to skip)"),
+                                ask("Follow-up requirements (Enter to skip)"));
+                        System.out.println("Recommendations saved.");
+                    }
+                    case "4" -> {
+                        for (ServiceType st : console.getServiceTypes()) {
+                            System.out.println("  " + st);
+                        }
+                        String id = ask("Service type id");
+                        String frame = ask("From date (YYYY-MM-DD)") + " to " + ask("To date (YYYY-MM-DD)");
+                        Appointment fa = console.requestFollowUp(id, frame);
+                        System.out.println("Follow-up requested: " + fa.getServiceType().getName() + ", "
+                                + fa.getPreferredTimeFrame() + ", status " + fa.getStatus()
+                                + " (staff will assign a slot later).");
+                    }
+                    case "5" -> System.out.println(console.endConsultation(askText(
+                            "Additional notes (optional)")));
+                    case "0" -> {
+                        return;
+                    }
+                    default -> System.out.println("Invalid choice");
+                }
+            } catch (DomainException | PersistenceException e) {
+                System.out.println("Error: " + e.getMessage());
+            }
+        }
+    }
+
+
+    private void viewConsultation() {
+        System.out.println(console.viewConsultation(ask("Appointment number")));
+    }
+
+
+    // free text over several lines: an empty first line means none; otherwise end with a line "."
+    private String askText(String prompt) {
+        System.out.println(prompt + ": type the text (several lines allowed), end with a line containing only .");
+        StringBuilder text = new StringBuilder();
+        while (true) {
+            System.out.print("> ");
+            if (!in.hasNextLine()) {
+                throw new EndOfInput();
+            }
+            String line = in.nextLine();
+            if (line.trim().equals(".") || (text.length() == 0 && line.isBlank())) {
+                break;
+            }
+            if (text.length() > 0) {
+                text.append('\n');
+            }
+            text.append(line);
+        }
+        return text.toString();
     }
 
 

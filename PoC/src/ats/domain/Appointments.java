@@ -44,6 +44,35 @@ return String.format("A%05d", counter);
 
 
 
+// the appointment with this number, or null (requested follow-ups have no number yet)
+public Appointment find(String appointmentNumber) {
+if (appointmentNumber == null) {
+return null;
+}
+for (Appointment a : appointments) {
+if (appointmentNumber.trim().equalsIgnoreCase(a.getAppointmentNumber())) {
+return a;
+}
+}
+return null;
+}
+
+
+
+// the appointments of p on date, by start time
+public List<Appointment> findFor(Patient p, java.time.LocalDate date) {
+List<Appointment> result = new ArrayList<>();
+for (Appointment a : appointments) {
+if (a.getPatient() == p && date.equals(a.getDate())) {
+result.add(a);
+}
+}
+result.sort((x, y) -> x.getStartTime().compareTo(y.getStartTime()));
+return result;
+}
+
+
+
 // delete the unfinished booking
 public void remove(Appointment a) {
 appointments.remove(a);

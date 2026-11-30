@@ -3,12 +3,21 @@
 Console PoC of the Appointment Tracking System. Since Iteration 3 the data is saved in a
 SQLite database, so everything you create is still there when you start the program again.
 
-It covers the 5 main features:
+Menu options:
 1. Import availability from CSV
 2. Export availability to CSV
 3. Search availability (UC4)
 4. Make availability (UC5)
 5. Book an appointment (UC1)
+6. Register patient arrival
+7. Create a professional user account
+8. Start or resume a consultation (UC2: observations, diagnoses, recommendations, follow-up
+   request, completion with additional notes)
+9. View a consultation
+10. Switch user (demo account selector)
+
+The menu shows the options of the current user's role; the controller (`Console`) checks the
+role again for every operation, so a hidden option cannot be used either.
 
 ## Requirements
 - Java 17 or newer (tested with 17 and 21)
@@ -27,6 +36,7 @@ Options (any order, all optional):
 |---|---|
 | `--db FILE` | database file to use. Default: `data/ats.db` (relative to the folder you start from) |
 | `--today YYYY-MM-DD` | fixes the system date, so the sample data is in the future |
+| `--user USERNAME` | works as this existing account. Default: `admin` |
 | `--reset` | deletes the selected database file, after you type `yes`, and starts a new one |
 
 Examples:
@@ -34,6 +44,7 @@ Examples:
     java -jar target/ats.jar --db data/ats.db
     java -jar target/ats.jar --today 2026-11-30 --db data/ats.db
     java -jar target/ats.jar --today 2026-11-17 --db /tmp/demo.db
+    java -jar target/ats.jar --today 2026-11-30 --db data/ats.db --user atremblay
 
 ### Database file
 - The file and its folder are created automatically the first time.
@@ -62,15 +73,56 @@ On Windows use `;` instead of `:`.
     javac -cp lib/sqlite-jdbc-3.46.1.3.jar -d out $(find src -name "*.java")
     java -cp out:resources:lib/sqlite-jdbc-3.46.1.3.jar ats.ui.Menu --today 2026-11-17
 
+## Users and roles (not a real log in)
+The schema stores no password, so **`--user` and option 10 only select an account; they are a
+development and demo feature, not authentication.** Anyone at the keyboard can pick any account.
+A real log in (passwords, sessions) is outside this PoC.
+
+- A new database has one account, `admin` (Administrative Staff).
+- **Give a professional an account:** as `admin`, import the CSV (option 1) so the professional
+  exists, then option 7: enter the professional id (for example `HP1`) and a new username (3 to
+  30 letters, digits, `.`, `_` or `-`, for example `atremblay`). The account is linked to the
+  existing professional; no second person is created. Importing a CSV never creates accounts.
+- **Use it:** restart with `--user atremblay`, or choose option 10 and type the username. Switching
+  drops any unfinished booking or availability; an underway consultation stays stored.
+
+| Operation | Administrative Staff / Clinic Administrator | Healthcare Professional |
+|---|---|---|
+| Import, export, make availability, book, register arrival, create accounts | yes | no |
+| Search availability, search patients | yes | yes |
+| Start, record, complete or view a consultation | no ("access denied", logged) | only for appointments scheduled with them |
+
+## Register patient arrival (option 6, staff)
+Search the patient (name, RAMQ, birth date or phone); the program lists that patient's
+appointments for today; enter the appointment number. Only a CONFIRMED appointment of that patient
+scheduled today can be marked ARRIVED. The arrival time and a log entry are saved together.
+
+## Record a consultation (option 8, professional)
+1. Run with `--user <professional's username>` (or option 10). Option 8 lists your appointments
+   of today; enter the appointment number. The patient must have arrived (option 6).
+2. The clinical record summary is shown, and a consultation sub-menu opens:
+   - `1` observations (several lines; end with a line containing only `.`); they replace earlier ones
+   - `2` a diagnosis: a code (for example ICD-10) and a description; repeat for more
+   - `3` treatment recommendations and follow-up requirements (Enter skips one)
+   - `4` request a follow-up appointment: service type and date range. It is saved as REQUESTED,
+     with no slot, professional or number yet (staff confirmation is a later phase).
+   - `5` complete: optional **additional notes** (free text, several lines, end with `.`), saved
+     on the appointment. At least one clinical entry (observations, a diagnosis, a treatment
+     recommendation or a follow-up requirement) is required; no diagnosis is required.
+   - `0` back to the main menu: the consultation stays underway and is resumed with option 8,
+     also after a restart. Leaving never completes the appointment.
+3. Option 9 shows a recorded consultation again, to its professional only.
+
 ## Tests
-`mvn clean test` runs 110 JUnit 5 tests on the real SQLite driver (no mock database). Every
+`mvn clean test` runs 162 JUnit 5 tests on the real SQLite driver (no mock database). Every
 test uses an in-memory database or a temporary file, never `data/ats.db`.
 
 - `ats.persistence`: schema and triggers, transactions and savepoints, schema installer,
   mapper round trips, loading, seeding
 - `ats.controller`: booking (including the date-range fix and two simultaneous bookings),
-  make availability, CSV import/export, restart (identifiers continue after a restart)
-- `ats.ui`: the real program driven by scripted input, with restarts and `--reset`
+  make availability, CSV import/export, restart (identifiers continue after a restart),
+  user roles, arrival, consultations, follow-up requests, clinical transactions
+- `ats.ui`: the real program driven by scripted input, with restarts, `--reset` and `--user`
 
 ## How persistence works
 - **Data Mapper** (`ats.persistence`): one mapper per aggregate does all the SQL. The domain
@@ -91,21 +143,33 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
   row is rejected without undoing the good ones. A row with Status `Booked` is rejected (there is
   no appointment to attach it to); an empty or `Available` status, or no Status column, is
   accepted.
-- **Activity log:** each successful change adds a log entry in the same transaction. The table
-  is append-only (no update or delete).
+- **Clinical data:** each patient's clinical record (`clinical_records`, opened with the patient);
+  consultations (`consultations`: date, start and end time, observations, treatment
+  recommendations, follow-up requirements; no end time = underway) and their diagnoses
+  (`diagnoses`); on the appointment: status, `arrival_time`, `additional_notes` and, for a
+  follow-up request, `follow_up_of_consultation_id`. Each clinical operation is saved at once in
+  one transaction and only changes its own columns; notes are never replaced by an empty value.
+  A recommendation field left blank keeps the value stored in the database (also one saved by
+  another program). Two programs cannot complete the same consultation twice.
+- **Activity log:** each successful change adds a log entry in the same transaction. Opening a
+  clinical record and every denied attempt are logged too. The table is append-only.
 
 ## Limitations (not in this PoC yet)
-- Log in and roles: the program always works as the seeded `admin` account.
-- UC2 (cancel / reschedule), UC3 (waiting list), resource menus, referral entry, arrival,
-  additional notes and the iCal export are designed but not implemented in the console.
-  Rows for these tables (for example consultations or waiting-list entries) are kept untouched.
+- No real authentication (see Users and roles). No patient accounts in the console, and no menu to
+  create Clinic Administrator accounts.
+- Not implemented: UC3 Issue Referral, Record External Referral, Confirm Pending Appointment
+  (follow-up requests stay REQUESTED), cancel, reschedule and no-show, the waiting-list menus,
+  resource menus, View Activity Log, the iCal export. Prescriptions, payments and invoices are
+  excluded from Iteration III. Rows of tables not used yet (for example waiting-list entries) are
+  kept untouched.
 - Resource requirements are not editable; when a menu to raise a requirement is added it must
   check the existing bookings (D-09).
 - Two programs on the same database: each sees the other's changes only after a restart, but
   a booking is always checked against the database before it is saved.
 
 ## Packages
-- `ats.domain`: domain classes and registries
+- `ats.domain`: domain classes and registries (including `ClinicalRecord`, `Consultation`,
+  `Diagnosis`, `Role`)
 - `ats.controller`: Console (controller) and CsvFile
 - `ats.persistence`: Database, SchemaInstaller, mappers, DataLoader, Seeder
 - `ats.ui`: Menu (console UI and start-up)

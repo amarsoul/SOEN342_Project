@@ -1,6 +1,5 @@
 package ats.domain;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,7 +20,7 @@ public class ActivityLog {
 
     // an entry for an action done now by u; it is added with add() once it is saved
     public ActivityLogEntry newEntry(UserAccount u, String action, String recordType, Patient p) {
-        LocalDateTime now = SystemDate.today().atTime(LocalTime.now().withNano(0));
+        LocalDateTime now = SystemDate.now();
         return new ActivityLogEntry(now, action, recordType, u, p);
     }
 

@@ -11,6 +11,8 @@ public class Patient extends Person{
     private final String insuranceNumber;
     // referal is about patients
     private final List<Referral> referrals = new ArrayList<>();
+    // Has ClinicalRecord (1..1): set once, when the record is opened or loaded
+    private ClinicalRecord clinicalRecord;
 
     public Patient(String patientId, String firstName, String lastName,String phone, LocalDate dateOfBirth, String insuranceNumber) {
         super(firstName, lastName, phone);
@@ -29,6 +31,19 @@ public class Patient extends Person{
 
     public String getInsuranceNumber() {
         return insuranceNumber;
+    }
+
+    public ClinicalRecord getClinicalRecord() {
+        return clinicalRecord;
+    }
+
+    // called by the ClinicalRecord constructor; a patient never gets a second record
+    void attachClinicalRecord(ClinicalRecord record) {
+        if (clinicalRecord != null && clinicalRecord != record) {
+            throw new DomainException("patient " + patientId + " already has clinical record "
+                    + clinicalRecord.getRecordNumber());
+        }
+        clinicalRecord = record;
     }
 
     public List<Referral> getReferrals() {

@@ -2,6 +2,7 @@ package ats.persistence;
 
 import ats.domain.Appointment;
 import ats.domain.AppointmentStatus;
+import ats.domain.Consultation;
 import ats.domain.HealthcareProfessional;
 import ats.domain.Patient;
 import ats.domain.Referral;
@@ -9,12 +10,14 @@ import ats.domain.Resource;
 import ats.domain.ServiceType;
 import ats.domain.TimeSlot;
 import ats.domain.UserAccount;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 // appointments (+ appointment_resources) <-> Appointment.
-// Consultations (follow_up_of_consultation_id), arrival time and additional notes are Phase 3a: they
-// are not in Java yet, are left NULL for new rows and are never overwritten.
+// Iteration III columns: arrival_time (Register Patient Arrival), additional_notes (CO13, D-04) and
+// follow_up_of_consultation_id (CO12). Updates name only the columns they change, and only from the
+// expected status, so a change made by another program is never overwritten.
 public class AppointmentMapper extends Mapper {
 
     public AppointmentMapper(Database db) {
@@ -28,11 +31,13 @@ public class AppointmentMapper extends Mapper {
         long id = insert(what,
                 "INSERT INTO appointments(appointment_number, status, patient_id, booked_by_user_id, service_type_id, "
                         + "professional_id, time_slot_id, referral_id, preferred_time_frame, appointment_date, start_time, "
-                        + "end_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "end_time, arrival_time, additional_notes, follow_up_of_consultation_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 a.getAppointmentNumber(), a.getStatus(), id(a.getPatient(), "patient"), id(a.getBookedBy(), "user account"),
                 id(a.getServiceType(), "service type"), idOrNull(a.getProfessional(), "professional"),
                 idOrNull(a.getTimeSlot(), "time slot"), idOrNull(a.getReferral(), "referral"), a.getPreferredTimeFrame(),
-                a.getDate(), a.getStartTime(), a.getEndTime());
+                a.getDate(), a.getStartTime(), a.getEndTime(), a.getArrivalTime(), a.getAdditionalNotes(),
+                idOrNull(a.getFollowUpOf(), "consultation"));
         a.assignDbId(id);
         for (Resource r : a.getResources()) {
             execute("allocate " + r.getName() + " to " + what,
@@ -46,7 +51,7 @@ public class AppointmentMapper extends Mapper {
         Map<Long, Appointment> result = new LinkedHashMap<>();
         query("load the appointments", "SELECT id, appointment_number, status, patient_id, booked_by_user_id, "
                 + "service_type_id, professional_id, time_slot_id, referral_id, preferred_time_frame, appointment_date, "
-                + "start_time, end_time FROM appointments ORDER BY id", r -> {
+                + "start_time, end_time, arrival_time, additional_notes FROM appointments ORDER BY id", r -> {
             Appointment a = Appointment.restore(r.getString("appointment_number"),
                     enumValue(AppointmentStatus.class, r.getString("status"), "appointment status"),
                     resolve(patients, r.getLong("patient_id"), "patient"),
@@ -57,6 +62,7 @@ public class AppointmentMapper extends Mapper {
                     resolveOrNull(referrals, r, "referral_id", "referral"),
                     date(r, "appointment_date"), time(r, "start_time"), time(r, "end_time"),
                     r.getString("preferred_time_frame"));
+            a.restoreDetails(timestamp(r, "arrival_time"), r.getString("additional_notes"));
             a.assignDbId(r.getLong("id"));
             result.put(a.getDbId(), a);
         });
@@ -72,6 +78,29 @@ public class AppointmentMapper extends Mapper {
             a.addResource(res);
             res.allocate(a);
         });
+    }
+
+    // second loading pass (consultations refer to appointments and follow-ups refer to consultations)
+    public void loadFollowUpLinks(Map<Long, Appointment> appointments, Map<Long, Consultation> consultations) {
+        query("load the follow-up requests", "SELECT id, follow_up_of_consultation_id FROM appointments "
+                + "WHERE follow_up_of_consultation_id IS NOT NULL ORDER BY id", r -> {
+            Appointment a = resolve(appointments, r.getLong(1), "appointment");
+            a.restoreFollowUpOf(resolve(consultations, r.getLong(2), "consultation"));
+        });
+    }
+
+    // Register Patient Arrival: false if the stored appointment is no longer CONFIRMED
+    public boolean markArrived(Appointment a, LocalDateTime arrivalTime) {
+        return execute("register the arrival", "UPDATE appointments SET status = 'ARRIVED', arrival_time = ? "
+                + "WHERE id = ? AND status = 'CONFIRMED'", arrivalTime, id(a, "appointment")) == 1;
+    }
+
+    // CO13: false if the stored appointment is no longer ARRIVED. Notes are written only when given,
+    // so earlier notes are never replaced by NULL.
+    public boolean markCompleted(Appointment a, String additionalNotes) {
+        return execute("complete the appointment", "UPDATE appointments SET status = 'COMPLETED', "
+                + "additional_notes = COALESCE(?, additional_notes) WHERE id = ? AND status = 'ARRIVED'",
+                additionalNotes, id(a, "appointment")) == 1;
     }
 
     // ---------------------------------------------------- CO5 re-checks against the database

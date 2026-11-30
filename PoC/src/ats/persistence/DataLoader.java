@@ -5,6 +5,8 @@ import ats.domain.AdministrativeStaff;
 import ats.domain.Appointment;
 import ats.domain.Availability;
 import ats.domain.ClinicLocation;
+import ats.domain.ClinicalRecord;
+import ats.domain.Consultation;
 import ats.domain.DomainException;
 import ats.domain.DomainObject;
 import ats.domain.HealthcareProfessional;
@@ -61,6 +63,7 @@ public final class DataLoader {
         // 2. patients, professionals (+ specialties, locations), staff
         Map<Long, Patient> patients = m.patients.loadAll();
         patients.values().forEach(reg.patients()::register);
+        Map<Long, ClinicalRecord> records = m.clinicalRecords.loadAll(patients);   // linked to their patients
         Map<Long, HealthcareProfessional> professionals = m.professionals.loadAll(specialties, locations);
         professionals.values().forEach(reg.professionals()::register);
         Map<Long, AdministrativeStaff> staff = m.staff.loadAll();
@@ -90,10 +93,15 @@ public final class DataLoader {
         Map<Long, Referral> referrals = m.referrals.loadAll(patients, professionals, specialties, users);
         referrals.values().forEach(reg.referrals()::register);
 
-        // 7. appointments; 8. consultations are Phase 3a (rows kept, not loaded)
+        // 7. appointments (with arrival time and notes, without the follow-up link)
         Map<Long, Appointment> appointments = m.appointments.loadAll(patients, users, serviceTypes, professionals,
                 slots, referrals);
         appointments.values().forEach(reg.appointments()::register);
+
+        // 8. consultations (+ diagnoses), then the second pass: follow-up requests -> their consultation
+        Map<Long, Consultation> consultations = m.consultations.loadAll(records, appointments);
+        m.diagnoses.loadAll(consultations);
+        m.appointments.loadFollowUpLinks(appointments, consultations);
 
         // 9. allocated resources, open waiting list offers
         m.appointments.loadAllocations(appointments, resources);

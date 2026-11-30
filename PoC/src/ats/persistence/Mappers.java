@@ -1,7 +1,6 @@
 package ats.persistence;
 
-// the Data Mappers of one database, created together (one per aggregate, ARCHITECTURE-PROPOSAL.md section 4.2;
-// ConsultationMapper comes with UC2 in Phase 3a)
+// the Data Mappers of one database, created together (one per aggregate, ARCHITECTURE-PROPOSAL.md section 4.2)
 public final class Mappers {
 
     public final LocationMapper locations;
@@ -18,6 +17,9 @@ public final class Mappers {
     public final AppointmentMapper appointments;
     public final WaitingListMapper waitingList;
     public final ActivityLogMapper activityLog;
+    public final ClinicalRecordMapper clinicalRecords;
+    public final ConsultationMapper consultations;
+    public final DiagnosisMapper diagnoses;
 
     public Mappers(Database db) {
         locations = new LocationMapper(db);
@@ -34,5 +36,8 @@ public final class Mappers {
         appointments = new AppointmentMapper(db);
         waitingList = new WaitingListMapper(db);
         activityLog = new ActivityLogMapper(db);
+        clinicalRecords = new ClinicalRecordMapper(db);
+        consultations = new ConsultationMapper(db);
+        diagnoses = new DiagnosisMapper(db);
     }
 }

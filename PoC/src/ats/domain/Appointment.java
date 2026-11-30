@@ -1,6 +1,7 @@
 package ats.domain;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +23,11 @@ private TimeSlot timeSlot;
 private HealthcareProfessional professional;    
 private Referral referral;                      
 private final List<Resource> resources = new ArrayList<>();
+// Iteration III (Phase 3a): Register Patient Arrival, UC2 and the additional notes (D-04, D-07)
+private LocalDateTime arrivalTime;
+private String additionalNotes;
+private Consultation consultation;          // Conducted-during, 0..1
+private Consultation followUpOf;            // Requests-follow-up, 0..1 (CO12)
 
 
 
@@ -50,6 +56,114 @@ a.startTime = startTime;
 a.endTime = endTime;
 a.preferredTimeFrame = preferredTimeFrame;
 return a;
+}
+
+
+// CO12: a follow-up requested during consultation c. Status Requested, no slot, no professional
+// and no number yet: Administrative Staff confirm it later (Confirm Pending Appointment).
+public static Appointment followUp(Patient patient, UserAccount requestedBy, ServiceType st,
+String preferredTimeFrame, Consultation c) {
+Appointment a = new Appointment(patient, requestedBy);
+a.serviceType = st;
+a.preferredTimeFrame = preferredTimeFrame;
+a.followUpOf = c;
+return a;
+}
+
+
+// reconstitution of the Iteration III columns (arrival time, additional notes) of a stored row
+public void restoreDetails(LocalDateTime arrivalTime, String additionalNotes) {
+this.arrivalTime = arrivalTime;
+this.additionalNotes = additionalNotes;
+}
+
+
+// reconstitution of the Requests-follow-up link (second loading pass)
+public void restoreFollowUpOf(Consultation c) {
+if (followUpOf != null && followUpOf != c) {
+throw new DomainException("appointment is already a follow-up of another consultation");
+}
+followUpOf = c;
+c.addFollowUp(this);
+}
+
+
+public LocalDateTime getArrivalTime() {
+return arrivalTime;
+}
+
+
+public String getAdditionalNotes() {
+return additionalNotes;
+}
+
+
+public Consultation getConsultation() {
+return consultation;
+}
+
+
+public Consultation getFollowUpOf() {
+return followUpOf;
+}
+
+
+// set by ClinicalRecord.add (Conducted-during is 1..1 on the consultation side)
+void attachConsultation(Consultation c) {
+if (consultation != null && consultation != c) {
+throw new DomainException("appointment " + appointmentNumber + " already has a consultation");
+}
+consultation = c;
+}
+
+
+public boolean isScheduledWith(HealthcareProfessional hp) {
+return hp != null && professional == hp;
+}
+
+
+// why the patient's arrival cannot be registered today, or null if it can (Register Patient Arrival)
+public String arrivalProblem(LocalDate today) {
+if (date == null || !date.equals(today)) {
+return "appointment " + label() + " is not scheduled for today (" + today + ")";
+}
+switch (status) {
+case CONFIRMED:
+return null;
+case ARRIVED:
+return "the arrival for appointment " + label() + " is already registered";
+default:
+return "appointment " + label() + " is " + status + "; only a confirmed appointment can be marked arrived";
+}
+}
+
+
+// Register Patient Arrival: Confirmed -> Arrived, with the arrival time
+public void arrive(LocalDateTime time) {
+String problem = arrivalProblem(time.toLocalDate());
+if (problem != null) {
+throw new DomainException(problem);
+}
+status = AppointmentStatus.ARRIVED;
+arrivalTime = time;
+}
+
+
+// CO13 (called by Consultation.end): Arrived -> Completed; notes are kept unless new ones are given
+void complete(String notes) {
+if (status != AppointmentStatus.ARRIVED) {
+throw new DomainException("appointment " + label() + " is " + status + ", not ARRIVED");
+}
+status = AppointmentStatus.COMPLETED;
+String n = Consultation.blankToNull(notes);
+if (n != null) {
+additionalNotes = n;
+}
+}
+
+
+private String label() {
+return appointmentNumber == null ? "(requested)" : appointmentNumber;
 }
 
 

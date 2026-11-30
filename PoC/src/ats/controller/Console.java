@@ -6,7 +6,9 @@ import ats.persistence.Mappers;
 import ats.persistence.PersistenceException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -20,12 +22,15 @@ import java.util.Set;
 // domain objects first. If the transaction fails, the database is rolled back and the registries
 // are reloaded from it, so memory and database agree again (ARCHITECTURE-PROPOSAL.md section 7).
 // Unfinished workflows (a booking before CO5, an availability before CO24) stay in memory only (D-19).
+// Phase 3a: the current user can be changed (demo account selector, no password, D-08) and every
+// operation checks the user's role here, whatever the menu shows. Clinical information (CO7-CO13) is
+// only for the healthcare professional the appointment is scheduled with.
 public class Console {
 
     private final Database db;
     private final Mappers mappers;
     private final DataLoader loader;
-    private final String username;
+    private String username;
 
     private Registries reg;
     private UserAccount currentUser;
@@ -33,6 +38,10 @@ public class Console {
     private Availability currentAvailability;
     // ids of the slots proposed by the last specifyService of the current booking (CO3 -> CO4)
     private final Set<String> proposedSlots = new HashSet<>();
+    // Register Patient Arrival: the patient whose appointments of today were listed
+    private Patient arrivalPatient;
+    // UC2: the consultation underway in this session (stored in the database since CO7)
+    private Consultation currentConsultation;
     private boolean broken = false;
 
     public Console(Database db, Registries registries, UserAccount currentUser) {
@@ -71,7 +80,7 @@ public class Console {
 
     // CO1
     public List<Patient> searchPatients(String criteria){
-        checkUsable();
+        requireStaffOrProfessional("search patients");
         List<Patient> matches = reg.patients().search(criteria);
         log("search patients", "Patient", null);
 
@@ -84,7 +93,7 @@ public class Console {
 
     // CO2
     public String startNewBooking(String patientId) {
-        checkUsable();
+        requireAdministrative("book appointments");
         Patient p = reg.patients().find(patientId);
         if (p == null) {
             throw new DomainException("no patient with id " + patientId);
@@ -217,7 +226,7 @@ public class Console {
 
     // CO21
     public List<TimeSlot> searchAvailability(AvailabilityCriteria criteria, LocalDate fromDate, LocalDate toDate) {
-        checkUsable();
+        requireStaffOrProfessional("search availability");
         if (criteria.isEmpty()) {
             throw new DomainException("give at least a service type, a specialty or a professional");
         }
@@ -243,7 +252,7 @@ public class Console {
 
     // CO22
     public HealthcareProfessional startAvailability(String professionalId) {
-        checkUsable();
+        requireAdministrative("make availability");
         HealthcareProfessional hp = reg.professionals().find(professionalId);
         if (hp == null) {
             throw new DomainException("no professional with id " + professionalId);
@@ -312,7 +321,7 @@ public class Console {
     // the file and one savepoint per row, so a rejected row leaves nothing behind, in the database
     // or in memory (objects are added to the registries only after their row is saved).
     public ImportReport importAvailability(String filePath) {
-        checkUsable();
+        requireAdministrative("import availability");
         CsvFile csv = CsvFile.read(filePath);
 
         for (String column : COLUMNS) {
@@ -478,7 +487,7 @@ public class Console {
 
    // CO27, return the number of rows written. The file is written first; the log entry only after.
     public int exportAvailability(String filePath) {
-        checkUsable();
+        requireAdministrative("export availability");
         List<String> lines = new ArrayList<>();
         lines.add("First Name,Last Name,Title,Specialty,Date,Start,End,Location,Status");
 
@@ -504,6 +513,439 @@ public class Console {
         CsvFile.write(filePath, lines);
         log("export availability", "TimeSlot", null);
         return all.size();
+    }
+
+
+
+    // ------------- users (D-08): demo account selector, not authentication -------------
+
+    // works as another existing account from now on; unfinished workflows of the previous user are
+    // dropped (nothing unfinished is stored). There is no password: this only selects an account.
+    public UserAccount switchUser(String newUsername) {
+        checkUsable();
+        UserAccount u = newUsername == null || newUsername.isBlank() ? null : reg.users().find(newUsername);
+        if (u == null) {
+            throw new DomainException("no user account " + (newUsername == null ? "" : newUsername.trim()));
+        }
+        clearWorkflows();
+        currentUser = u;
+        username = u.getUsername();
+        return u;
+    }
+
+    // an administrator gives an imported professional an account (no second person is created)
+    public UserAccount createProfessionalAccount(String professionalId, String newUsername) {
+        requireAdministrative("create user accounts");
+        HealthcareProfessional hp = reg.professionals().find(professionalId);
+        if (hp == null) {
+            throw new DomainException("no professional with id " + professionalId);
+        }
+        for (UserAccount u : reg.users().getAll()) {
+            if (u.getPerson() == hp) {
+                throw new DomainException(hp.getId() + " already has the account " + u.getUsername());
+            }
+        }
+        String name = newUsername == null ? "" : newUsername.trim();
+        if (!name.matches("[A-Za-z0-9._-]{3,30}")) {
+            throw new DomainException("a username has 3 to 30 letters, digits, '.', '_' or '-'");
+        }
+        if (reg.users().find(name) != null) {
+            throw new DomainException("the username " + name + " is already used");
+        }
+        UserAccount account = new UserAccount(name, Role.HEALTHCARE_PROFESSIONAL.accountRole(), hp);
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "create user account", "UserAccount", null);
+        persist(() -> db.inTransaction(c -> {
+            mappers.users.insert(account);
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        reg.users().register(account);
+        reg.activityLog().add(entry);
+        return account;
+    }
+
+    public List<UserAccount> getUserAccounts() {
+        return reg.users().getAll();
+    }
+
+
+
+    // ------------- Register Patient Arrival (Administrative Staff) -------------
+
+    // after Search Patient: the patient's appointments of today (step 2 of the use case)
+    public List<Appointment> findTodaysAppointments(String patientId) {
+        requireAdministrative("register arrivals");
+        arrivalPatient = null;
+        Patient p = reg.patients().find(patientId);
+        if (p == null) {
+            throw new DomainException("no patient with id " + patientId);
+        }
+        List<Appointment> today = reg.appointments().findFor(p, SystemDate.today());
+        if (today.isEmpty()) {
+            throw new DomainException(p.getPatientId() + " has no appointment today (" + SystemDate.today() + ")");
+        }
+        arrivalPatient = p;
+        return today;
+    }
+
+    // the selected appointment of the listed patient becomes Arrived, with the arrival time;
+    // the status, the time and the log entry are stored together (one transaction)
+    public String registerArrival(String appointmentNumber) {
+        requireAdministrative("register arrivals");
+        Patient p = arrivalPatient;
+        if (p == null) {
+            throw new DomainException("search the patient and list today's appointments first");
+        }
+        Appointment a = reg.appointments().find(appointmentNumber);
+        if (a == null) {
+            throw new DomainException("no appointment " + appointmentNumber);
+        }
+        if (a.getPatient() != p) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is not an appointment of "
+                    + p.getPatientId());
+        }
+        String problem = a.arrivalProblem(SystemDate.today());
+        if (problem != null) {
+            throw new DomainException(problem);
+        }
+        LocalDateTime now = SystemDate.now();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "register arrival", "Appointment", p);
+        persist(() -> db.inTransaction(c -> {
+            if (!mappers.appointments.markArrived(a, now)) {
+                throw new DomainException("appointment " + a.getAppointmentNumber() + " is no longer CONFIRMED");
+            }
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        a.arrive(now);
+        reg.activityLog().add(entry);
+        arrivalPatient = null;
+        return "Arrival registered for " + a.getAppointmentNumber() + " at " + now.toLocalTime();
+    }
+
+
+
+    // ------------- UC2 record consultation (Healthcare Professional) -------------
+
+    // CO7: authorization first (else "access denied" is logged and nothing is shown), then today and
+    // arrival. A consultation already underway (for example after a restart) is resumed, never duplicated.
+    public String startConsultation(String appointmentNumber) {
+        checkUsable();
+        Appointment a = authorizedAppointment(appointmentNumber);
+        if (!SystemDate.today().equals(a.getDate())) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is not scheduled for today ("
+                    + SystemDate.today() + ")");
+        }
+        Consultation existing = a.getConsultation();
+        if (existing != null && !existing.isUnderway()) {
+            throw new DomainException("the consultation for appointment " + a.getAppointmentNumber()
+                    + " is already completed");
+        }
+        if (existing == null && a.getStatus() != AppointmentStatus.ARRIVED) {
+            if (a.getStatus() == AppointmentStatus.CONFIRMED) {
+                throw new DomainException("the patient has not arrived yet (appointment " + a.getAppointmentNumber()
+                        + " is CONFIRMED); register the arrival first");
+            }
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is " + a.getStatus());
+        }
+        Patient p = a.getPatient();
+        ClinicalRecord record = p.getClinicalRecord();
+        if (record == null) {
+            throw new DomainException(p.getPatientId() + " has no clinical record");
+        }
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "open clinical record", "ClinicalRecord", p);
+
+        Consultation c;
+        if (existing != null) {
+            c = existing;
+            persist(() -> db.inTransaction(tx -> {
+                if (!mappers.consultations.isUnderway(existing)) {
+                    throw new DomainException("the consultation for appointment " + a.getAppointmentNumber()
+                            + " was completed in another session");
+                }
+                mappers.activityLog.insert(entry);
+                return null;
+            }));
+        } else {
+            c = record.newConsultation(a, SystemDate.today(), SystemDate.time().truncatedTo(ChronoUnit.MINUTES));
+            persist(() -> db.inTransaction(tx -> {
+                if (mappers.consultations.existsFor(a)) {
+                    throw new DomainException("a consultation for appointment " + a.getAppointmentNumber()
+                            + " was started in another session; start it again to resume it");
+                }
+                mappers.consultations.insert(c);
+                mappers.activityLog.insert(entry);
+                return null;
+            }));
+            record.add(c);
+        }
+        reg.activityLog().add(entry);
+        currentConsultation = c;
+        return clinicalSummary(c);
+    }
+
+    // CO8: the observations replace the earlier ones
+    public void recordObservations(String observations) {
+        Consultation c = requireConsultation();
+        if (observations == null || observations.isBlank()) {
+            throw new DomainException("the observations are empty");
+        }
+        String text = observations.strip();
+        persist(() -> db.inTransaction(tx -> {
+            if (!mappers.consultations.updateObservations(c, text)) {
+                throw notUnderway(c);
+            }
+            return null;
+        }));
+        c.setObservations(text);
+    }
+
+    // CO9: a diagnosis (code and description); it joins the consultation only once it is stored
+    public Diagnosis addDiagnosis(String code, String description) {
+        Consultation c = requireConsultation();
+        Diagnosis d = c.newDiagnosis(code, description);
+        persist(() -> db.inTransaction(tx -> {
+            if (!mappers.consultations.isUnderway(c)) {
+                throw notUnderway(c);
+            }
+            mappers.diagnoses.insert(d);
+            return null;
+        }));
+        c.addDiagnosis(d);
+        return d;
+    }
+
+    // CO10: both fields are optional; a blank one keeps its earlier value, at least one is needed
+    public void recordRecommendations(String treatment, String followUp) {
+        Consultation c = requireConsultation();
+        boolean noTreatment = treatment == null || treatment.isBlank();
+        boolean noFollowUp = followUp == null || followUp.isBlank();
+        if (noTreatment && noFollowUp) {
+            throw new DomainException("give a treatment recommendation or a follow-up requirement");
+        }
+        // a blank field is sent as NULL: the database keeps its stored value, which another program may
+        // have changed since this one loaded the consultation
+        String t = noTreatment ? null : treatment.strip();
+        String f = noFollowUp ? null : followUp.strip();
+        String[] stored = persist(() -> db.inTransaction(tx -> {
+            if (!mappers.consultations.updateRecommendations(c, t, f)) {
+                throw notUnderway(c);
+            }
+            return mappers.consultations.findRecommendations(c);
+        }));
+        c.syncRecommendations(stored[0], stored[1]);
+    }
+
+    // CO12: a follow-up appointment with status Requested, linked to the consultation. It has no slot,
+    // no professional and no number; staff confirm it later (Confirm Pending Appointment, not in this phase).
+    // preferredTimeFrame: "YYYY-MM-DD to YYYY-MM-DD"; at least one provider must have a free slot in it.
+    public Appointment requestFollowUp(String serviceTypeId, String preferredTimeFrame) {
+        Consultation c = requireConsultation();
+        ServiceType st = reg.serviceTypes().find(serviceTypeId);
+        if (st == null) {
+            throw new DomainException("no service type with id " + serviceTypeId);
+        }
+        LocalDate[] range = parseTimeFrame(preferredTimeFrame);
+        LocalDate from = range[0].isBefore(SystemDate.today()) ? SystemDate.today() : range[0];
+        boolean available = false;
+        for (HealthcareProfessional hp : st.getProviders()) {
+            if (!hp.getBookableSlots(from, range[1], st, null).isEmpty()) {
+                available = true;
+                break;
+            }
+        }
+        if (!available) {
+            throw new DomainException("no availability for " + st.getName() + " from " + range[0] + " to " + range[1]
+                    + "; give another time frame");
+        }
+        Appointment fa = Appointment.followUp(c.getPatient(), currentUser, st, range[0] + " to " + range[1], c);
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "request follow-up appointment",
+                "Appointment", c.getPatient());
+        persist(() -> db.inTransaction(tx -> {
+            if (!mappers.consultations.isUnderway(c)) {
+                throw notUnderway(c);
+            }
+            mappers.appointments.insert(fa);
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        reg.appointments().register(fa);
+        c.addFollowUp(fa);
+        reg.activityLog().add(entry);
+        return fa;
+    }
+
+    // CO13 with the Iteration III additional notes (D-04): at least one clinical entry (G); the end
+    // time, the Completed status, the notes and the log entry are stored together or not at all
+    public String endConsultation(String additionalNotes) {
+        Consultation c = requireConsultation();
+        c.checkCanEnd();
+        Appointment a = c.getAppointment();
+        if (a.getStatus() != AppointmentStatus.ARRIVED) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is " + a.getStatus());
+        }
+        LocalTime end = c.endTimeFor(SystemDate.time().truncatedTo(ChronoUnit.MINUTES));
+        String notes = additionalNotes == null || additionalNotes.isBlank() ? null : additionalNotes.strip();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "record consultation", "Consultation",
+                c.getPatient());
+        persist(() -> db.inTransaction(tx -> {
+            if (!mappers.consultations.end(c, end)) {
+                throw new DomainException("the consultation for appointment " + a.getAppointmentNumber()
+                        + " was already completed in another session");
+            }
+            if (!mappers.appointments.markCompleted(a, notes)) {
+                throw new DomainException("appointment " + a.getAppointmentNumber() + " is no longer ARRIVED");
+            }
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        c.end(end, notes);
+        reg.activityLog().add(entry);
+        currentConsultation = null;
+        return "Consultation completed; appointment " + a.getAppointmentNumber() + " is COMPLETED.\n  "
+                + c.summary();
+    }
+
+    // View Clinical Record, limited to one appointment: the same authorization as CO7, the access
+    // (or the denied attempt) is logged
+    public String viewConsultation(String appointmentNumber) {
+        checkUsable();
+        Appointment a = authorizedAppointment(appointmentNumber);
+        Consultation c = a.getConsultation();
+        if (c == null) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " has no consultation");
+        }
+        log("open clinical record", "ClinicalRecord", a.getPatient());
+        return clinicalSummary(c);
+    }
+
+    // the current professional's appointments of today (UC2 step 1: "the day's list"); no clinical data
+    public List<Appointment> getMyAppointmentsToday() {
+        checkUsable();
+        HealthcareProfessional hp = currentUser.getProfessional();
+        if (hp == null) {
+            throw new DomainException("access denied: only a healthcare professional account has a day's list");
+        }
+        List<Appointment> result = new ArrayList<>();
+        for (Appointment a : reg.appointments().getAll()) {
+            if (a.isScheduledWith(hp) && SystemDate.today().equals(a.getDate())) {
+                result.add(a);
+            }
+        }
+        result.sort((x, y) -> x.getStartTime().compareTo(y.getStartTime()));
+        return result;
+    }
+
+    // the consultation underway in this session, or null
+    public Consultation getCurrentConsultation() {
+        return currentConsultation;
+    }
+
+    // CO7 2a: the appointment, if the current user is the professional it is scheduled with;
+    // otherwise "access denied" is logged (and committed) and nothing about the patient is returned
+    private Appointment authorizedAppointment(String appointmentNumber) {
+        Appointment a = reg.appointments().find(appointmentNumber);
+        if (a == null) {
+            throw new DomainException("no appointment " + appointmentNumber);
+        }
+        if (!currentUser.hasClinicalAccess() || !a.isScheduledWith(currentUser.getProfessional())) {
+            log("access denied", "ClinicalRecord", a.getPatient());
+            throw new DomainException("access denied: only the healthcare professional of appointment "
+                    + a.getAppointmentNumber() + " can open this clinical information");
+        }
+        return a;
+    }
+
+    private Consultation requireConsultation() {
+        checkUsable();
+        Consultation c = currentConsultation;
+        if (c == null) {
+            throw new DomainException("start or resume a consultation first");
+        }
+        if (!c.getAppointment().isScheduledWith(currentUser.getProfessional())) {
+            throw new DomainException("access denied: this consultation belongs to another professional");
+        }
+        c.checkUnderway();
+        return c;
+    }
+
+    private static DomainException notUnderway(Consultation c) {
+        return new DomainException("the consultation for appointment " + c.getAppointment().getAppointmentNumber()
+                + " is no longer underway (completed in another session)");
+    }
+
+    private static LocalDate[] parseTimeFrame(String frame) {
+        String[] parts = frame == null ? new String[0] : frame.trim().split("\\s+to\\s+");
+        try {
+            if (parts.length != 2) {
+                throw new DateTimeParseException("", "", 0);
+            }
+            LocalDate from = LocalDate.parse(parts[0].trim());
+            LocalDate to = LocalDate.parse(parts[1].trim());
+            if (from.isAfter(to)) {
+                throw new DomainException("the preferred time frame starts after it ends");
+            }
+            if (to.isBefore(SystemDate.today())) {
+                throw new DomainException("the preferred time frame is in the past");
+            }
+            return new LocalDate[]{from, to};
+        } catch (DateTimeParseException e) {
+            throw new DomainException("the preferred time frame must look like 2026-12-01 to 2026-12-31");
+        }
+    }
+
+    // the limited summary shown to the authorized professional (CO7 step 2)
+    private String clinicalSummary(Consultation current) {
+        Appointment a = current.getAppointment();
+        Patient p = a.getPatient();
+        ClinicalRecord record = p.getClinicalRecord();
+        StringBuilder s = new StringBuilder();
+        s.append("Clinical record ").append(record.getRecordNumber()).append(": ").append(p.getPatientId()).append(' ')
+                .append(p.getFullName()).append(", born ").append(p.getDateOfBirth() == null ? "?" : p.getDateOfBirth());
+        s.append("\n  Appointment ").append(a.getAppointmentNumber()).append(": ").append(a.getDate()).append(' ')
+                .append(a.getStartTime()).append('-').append(a.getEndTime()).append(", ")
+                .append(a.getServiceType().getName()).append(", ").append(a.getStatus());
+        if (a.getArrivalTime() != null) {
+            s.append(" (arrived ").append(a.getArrivalTime().toLocalTime()).append(')');
+        }
+        s.append("\n  Earlier consultations:");
+        boolean any = false;
+        for (Consultation c : record.getHistory()) {
+            if (c != current) {
+                any = true;
+                s.append("\n    ").append(c.getDate()).append(" (").append(c.getAppointment().getAppointmentNumber())
+                        .append("): ").append(c.getDiagnoses().isEmpty() ? "no diagnosis" : c.getDiagnoses().toString());
+            }
+        }
+        if (!any) {
+            s.append(" none");
+        }
+        s.append("\n  ").append(current.summary());
+        return s.toString();
+    }
+
+    private void requireAdministrative(String operation) {
+        checkUsable();
+        if (!currentUser.role().isAdministrative()) {
+            throw new DomainException("access denied: only administrative staff can " + operation);
+        }
+    }
+
+    private void requireStaffOrProfessional(String operation) {
+        checkUsable();
+        Role r = currentUser.role();
+        if (!r.isAdministrative() && r != Role.HEALTHCARE_PROFESSIONAL) {
+            throw new DomainException("access denied: a " + r + " account cannot " + operation);
+        }
+    }
+
+    // the unfinished work of this session (nothing of it is stored, except an underway consultation,
+    // which stays in the database and can be resumed)
+    private void clearWorkflows() {
+        cancelBooking();
+        currentAvailability = null;
+        arrivalPatient = null;
+        currentConsultation = null;
     }
 
 
@@ -535,13 +977,23 @@ public class Console {
 
     // after a rollback: forget the unfinished workflows and reload every registry
     private void recover(RuntimeException failure) {
+        String consultationOf = currentConsultation == null ? null
+                : currentConsultation.getAppointment().getAppointmentNumber();
         currentAppointment = null;
         currentAvailability = null;
         proposedSlots.clear();
+        arrivalPatient = null;
+        currentConsultation = null;
         try {
             Registries fresh = loader.load();
             currentUser = findUser(fresh, username);
             reg = fresh;
+            // an underway consultation is stored: keep working on it if the database still says so
+            Appointment a = fresh.appointments().find(consultationOf);
+            if (a != null && a.getConsultation() != null && a.getConsultation().isUnderway()
+                    && a.isScheduledWith(currentUser.getProfessional())) {
+                currentConsultation = a.getConsultation();
+            }
         } catch (RuntimeException reloadFailure) {
             failure.addSuppressed(reloadFailure);
             broken = true;

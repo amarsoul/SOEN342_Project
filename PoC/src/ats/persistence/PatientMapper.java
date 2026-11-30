@@ -1,13 +1,13 @@
 package ats.persistence;
 
+import ats.domain.ClinicalRecord;
 import ats.domain.Patient;
 import ats.domain.SystemDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-// patients <-> Patient. Dependent Mapping: the patient's clinical record (Has, 1..1) is created
-// with it. ClinicalRecord has no Java class before Phase 3a, so it is written but not loaded;
-// its rows (and patients.address, not in Java yet) are never changed or deleted.
+// patients <-> Patient. Dependent Mapping: the patient's clinical record (Has, 1..1) is opened
+// with it (ClinicalRecordMapper). patients.address is not in Java yet and is never changed.
 public class PatientMapper extends Mapper {
 
     public PatientMapper(Database db) {
@@ -23,9 +23,11 @@ public class PatientMapper extends Mapper {
                 p.getInsuranceNumber());
         p.assignDbId(id);
         // record number follows the patient number: PT3 -> CR3
-        insert("clinical record of " + p.getPatientId(),
-                "INSERT INTO clinical_records(record_number, patient_id, date_opened) VALUES (?, ?, ?)",
-                "CR" + p.getPatientId().substring(2), id, SystemDate.today());
+        ClinicalRecord record = p.getClinicalRecord();
+        if (record == null) {
+            record = new ClinicalRecord("CR" + p.getPatientId().substring(2), p, SystemDate.today());
+        }
+        new ClinicalRecordMapper(db).insert(record);
     }
 
     public Map<Long, Patient> loadAll() {
