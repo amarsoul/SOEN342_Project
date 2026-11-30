@@ -53,6 +53,7 @@ public class Menu {
         Path dbFile = DEFAULT_DATABASE;
         String user = DEFAULT_USER;
         boolean reset = false;
+        String clinicAdmin = null;
         try {
             for (int i = 0; i < args.length; i++) {
                 switch (args[i]) {
@@ -60,12 +61,14 @@ public class Menu {
                     case "--db" -> dbFile = Path.of(value(args, ++i, "--db"));
                     case "--user" -> user = value(args, ++i, "--user");
                     case "--reset" -> reset = true;
+                    case "--setup-clinic-admin" -> clinicAdmin = value(args, ++i, "--setup-clinic-admin");
                     default -> throw new IllegalArgumentException("unknown option " + args[i]);
                 }
             }
         } catch (RuntimeException e) {
             System.out.println("Error: " + e.getMessage());
-            System.out.println("Usage: java -jar target/ats.jar [--today YYYY-MM-DD] [--db FILE] [--user USERNAME] [--reset]");
+            System.out.println("Usage: java -jar target/ats.jar [--today YYYY-MM-DD] [--db FILE] [--user USERNAME] [--reset]"
+                    + " [--setup-clinic-admin USERNAME]");
             return 2;
         }
 
@@ -79,6 +82,12 @@ public class Menu {
                 System.out.println("New database " + dbFile + " created with the starting data.");
             } else {
                 System.out.println("Database " + dbFile + " loaded.");
+            }
+            if (clinicAdmin != null) {
+                // demo set-up only (no password, not authentication): the role CO35 and CO36 need
+                System.out.println(Seeder.addClinicAdministrator(db, clinicAdmin)
+                        ? "Demo set-up: clinic administrator account " + clinicAdmin.trim() + " created (no password)."
+                        : "Demo set-up: " + clinicAdmin.trim() + " is already a clinic administrator account.");
             }
             Console console = Console.open(db, user);
             new Menu(console, in).run();
@@ -196,6 +205,15 @@ public class Menu {
                     case "14":
                         viewReferrals();
                         break;
+                    case "15":
+                        changeAppointment();
+                        break;
+                    case "16":
+                        waitingList();
+                        break;
+                    case "17":
+                        resources();
+                        break;
                     case "0":
                         running = false;
                         break;
@@ -248,6 +266,15 @@ public class Menu {
         }
         if (role.isAdministrative() || role == Role.HEALTHCARE_PROFESSIONAL) {
             System.out.println("14. View a patient's referrals");
+        }
+        if (role.isAdministrative()) {
+            System.out.println("15. Cancel or reschedule an appointment");
+        }
+        if (role.isAdministrative() || role == Role.PATIENT) {
+            System.out.println("16. Waiting list" + (role == Role.PATIENT ? " (my requests)" : " and telephone offers"));
+        }
+        if (role.isAdministrative()) {
+            System.out.println("17. Resources" + (role == Role.CLINIC_ADMINISTRATOR ? " and service requirements" : " (view)"));
         }
         System.out.println("0. Exit");
     }
@@ -715,7 +742,16 @@ public class Menu {
             LocalDate from = LocalDate.parse(ask("From date (YYYY-MM-DD)"));
             LocalDate to = LocalDate.parse(ask("To date (YYYY-MM-DD)"));
 
-            List<TimeSlot> slots = console.specifyService(serviceId, from, to);
+            List<TimeSlot> slots;
+            try {
+                slots = console.specifyService(serviceId, from, to);
+            } catch (DomainException e) {
+                if (!e.getMessage().equals("no slots available")) {
+                    throw e;
+                }
+                noSlotForBooking();
+                return;
+            }
             for (TimeSlot ts : slots) {
                 System.out.println("  " + ts);
             }
@@ -745,6 +781,299 @@ public class Menu {
         } catch (RuntimeException e) {
             console.cancelBooking();
             throw e;
+        }
+    }
+
+    // ------------------------------------------------------------------ Phase 3c
+
+    // UC1 7a: no slot for the service and dates: add the patient to the waiting list (CO20) or cancel
+    private void noSlotForBooking() {
+        System.out.println("No slots available for this service and dates.");
+        String choice = ask("W = add the patient to the waiting list, n = cancel the booking");
+        if (!choice.equalsIgnoreCase("W")) {
+            console.cancelBooking();
+            System.out.println("Booking cancelled.");
+            return;
+        }
+        String reason = ask("Reason");
+        Priority priority = parsePriority(ask("Priority (URGENT, HIGH, ROUTINE)"));
+        String professional = ask("Requested professional id (Enter for any)");
+        WaitingListEntry w = console.addToWaitingList(reason, priority, professional);
+        System.out.println("Added to the waiting list; no appointment was saved.\n  " + w.describe());
+    }
+
+    // Cancel Appointment (CO29) or Reschedule Appointment, for one of a patient's active appointments
+    private void changeAppointment() {
+        String patientId = findPatientId();
+        List<Appointment> appointments = console.getActiveAppointmentsOf(patientId);
+        if (appointments.isEmpty()) {
+            System.out.println("No requested, confirmed or arrived appointment for " + patientId + ".");
+            return;
+        }
+        for (Appointment a : appointments) {
+            System.out.println("  " + a.getAppointmentNumber() + "  " + a.getDate() + " " + a.getStartTime() + "-"
+                    + a.getEndTime() + "  " + a.getServiceType().getName() + "  " + a.getProfessional().getFullName()
+                    + "  " + a.getStatus());
+        }
+        String number = ask("Appointment number (0 to go back)");
+        if (number.equals("0")) {
+            return;
+        }
+        String choice = ask("C = cancel it, R = reschedule it, 0 = back").toUpperCase();
+        if (choice.equals("C")) {
+            if (ask("Cancel appointment " + number + " (y/n)").equalsIgnoreCase("y")) {
+                Console.FreedSlot result = console.cancelAppointment(number);
+                System.out.println("Appointment " + result.appointment().getAppointmentNumber() + " is CANCELLED.");
+                showFreedSlot(result);
+            }
+        } else if (choice.equals("R")) {
+            reschedule(number);
+        }
+    }
+
+    private void reschedule(String number) {
+        System.out.println(console.startReschedule(number));
+        try {
+            LocalDate from = parseDate(ask("New from date (YYYY-MM-DD)"));
+            LocalDate to = parseDate(ask("New to date (YYYY-MM-DD)"));
+            for (TimeSlot ts : console.searchRescheduleSlots(from, to)) {
+                System.out.println("  " + ts);
+            }
+            while (true) {
+                String slotId = ask("Slot id (or n to go back)");
+                if (slotId.equalsIgnoreCase("n")) {
+                    console.cancelReschedule();
+                    System.out.println("Nothing was changed.");
+                    return;
+                }
+                try {
+                    System.out.println(console.selectRescheduleSlot(slotId));
+                    break;
+                } catch (DomainException e) {
+                    System.out.println("Error: " + e.getMessage());
+                }
+            }
+            if (!ask("Move the appointment (y/n)").equalsIgnoreCase("y")) {
+                console.cancelReschedule();
+                System.out.println("Nothing was changed.");
+                return;
+            }
+            Console.FreedSlot result = console.confirmReschedule();
+            System.out.println("Appointment rescheduled.\n  " + result.appointment().details());
+            showFreedSlot(result);
+        } catch (RuntimeException e) {
+            console.cancelReschedule();
+            throw e;
+        }
+    }
+
+    // the slot freed by a cancellation or a reschedule, and who on the waiting list could take it
+    private void showFreedSlot(Console.FreedSlot result) {
+        if (result.freedSlot() == null) {
+            System.out.println("No time slot was freed.");
+            return;
+        }
+        System.out.println("Slot " + result.freedSlot().getId() + " is free again.");
+        if (result.eligible().isEmpty()) {
+            System.out.println("No waiting list patient is eligible for it.");
+            return;
+        }
+        System.out.println("Eligible waiting list patients (by priority, then oldest request):");
+        for (WaitingListEntry w : result.eligible()) {
+            System.out.println("  " + w.describe());
+        }
+        if (ask("Offer the slot to entry " + result.eligible().get(0).getDbId() + " now (y/n)").equalsIgnoreCase("y")) {
+            System.out.println(console.offerAppointment(result.eligible().get(0).getDbId(), result.freedSlot().getId()));
+        }
+    }
+
+    // the waiting list: a patient account requests a placement for itself or sees its entries; staff
+    // manage the list and the telephone offers (CO28, CO30-CO34)
+    private void waitingList() {
+        UserAccount u = console.getCurrentUser();
+        if (u.role() == Role.PATIENT) {
+            String own = u.getPerson() instanceof Patient p ? p.getPatientId() : "";
+            String choice = ask("1 = request a placement, 2 = view my entries, 0 = back");
+            if (choice.equals("1")) {
+                requestPlacement(own, false);
+            } else if (choice.equals("2")) {
+                for (WaitingListEntry w : console.getWaitingListOf(own)) {
+                    System.out.println("  " + w.describe());
+                }
+            }
+            return;
+        }
+        System.out.println("  1. Request a waiting list placement");
+        System.out.println("  2. View the waiting list");
+        System.out.println("  3. Offer by phone a slot freed by a cancellation or reschedule (this session)");
+        System.out.println("  4. Record a declined offer");
+        System.out.println("  5. Record an unanswered offer");
+        System.out.println("  6. Remove an entry");
+        System.out.println("  7. Change an entry's priority");
+        System.out.println("  0. Back");
+        switch (ask("Waiting list choice")) {
+            case "1" -> requestPlacement(findPatientId(), true);
+            case "2" -> {
+                List<WaitingListEntry> entries = console.getWaitingList(ask("Include closed entries (y/n)").equalsIgnoreCase("y"));
+                if (entries.isEmpty()) {
+                    System.out.println("  The waiting list is empty.");
+                }
+                for (WaitingListEntry w : entries) {
+                    System.out.println("  " + w.describe());
+                }
+            }
+            case "3" -> offerSlot();
+            case "4" -> System.out.println(console.declineOffer(entryId()));
+            case "5" -> System.out.println(console.recordOfferNotAnswered(entryId()));
+            case "6" -> System.out.println(console.removeFromWaitingList(entryId()));
+            case "7" -> {
+                long id = entryId();
+                System.out.println(console.updateWaitingListPriority(id, parsePriority(ask("New priority (URGENT, HIGH, ROUTINE)"))));
+            }
+            default -> { }
+        }
+    }
+
+    private void requestPlacement(String patientId, boolean staff) {
+        for (HealthcareProfessional hp : console.getProfessionals()) {
+            System.out.println("  " + hp);
+        }
+        String professional = ask("Requested professional id (Enter to skip)");
+        String specialty = ask("Requested specialty (Enter to skip)");
+        String service = ask("Requested service type id (Enter to skip)");
+        String from = ask("From date YYYY-MM-DD (Enter to skip)");
+        String to = from.isEmpty() ? "" : ask("To date YYYY-MM-DD");
+        String reason = ask("Reason");
+        Priority priority = staff ? parsePriority(ask("Priority (URGENT, HIGH, ROUTINE)")) : null;
+        WaitingListEntry w = console.requestWaitingListPlacement(patientId, professional, specialty, service,
+                from.isEmpty() ? null : parseDate(from), to.isEmpty() ? null : parseDate(to), reason, priority);
+        System.out.println("Added to the waiting list:\n  " + w.describe());
+    }
+
+    // CO30: only a slot freed by a cancellation or a reschedule in this session can be offered
+    private void offerSlot() {
+        List<TimeSlot> freed = console.getFreedSlots();
+        if (freed.isEmpty()) {
+            System.out.println("No slot was freed by a cancellation or a reschedule in this session (option 15).");
+            return;
+        }
+        System.out.println("Slots freed in this session:");
+        for (TimeSlot ts : freed) {
+            System.out.println("  " + ts + (ts.getOffer() == null ? "" : "  [offered to entry " + ts.getOffer().getDbId() + "]"));
+        }
+        String slotId = ask("Freed slot id");
+        if (!console.isFreedInThisSession(slotId)) {
+            System.out.println("Slot " + slotId.trim() + " was not freed by a cancellation or a reschedule in this session; "
+                    + "it cannot be offered (CO30).");
+            return;
+        }
+        List<WaitingListEntry> eligible = console.getEligibleEntries(slotId);
+        if (eligible.isEmpty()) {
+            System.out.println("No waiting list patient is eligible for slot " + slotId + ".");
+            return;
+        }
+        java.util.Set<Long> unanswered = console.getUnansweredEntries(slotId);
+        Long first = null;
+        System.out.println("Eligible waiting list patients (by priority, then oldest request):");
+        for (WaitingListEntry w : eligible) {
+            boolean skipped = unanswered.contains(w.getDbId());
+            if (!skipped && first == null) {
+                first = w.getDbId();
+            }
+            System.out.println("  " + w.describe() + (skipped ? "\n      (did not answer an offer of this slot)" : ""));
+        }
+        if (first == null) {
+            System.out.println("Every eligible patient was already called for this slot.");
+            return;
+        }
+        String chosen = ask("Entry to offer the slot to (Enter for " + first + ")");
+        long id = chosen.isEmpty() ? first : parseEntryId(chosen);
+        System.out.println(console.offerAppointment(id, slotId));
+    }
+
+    private long entryId() {
+        return parseEntryId(ask("Waiting list entry number"));
+    }
+
+    private static long parseEntryId(String text) {
+        try {
+            return Long.parseLong(text.trim().replace("#", ""));
+        } catch (NumberFormatException e) {
+            throw new DomainException("a waiting list entry number is a whole number, for example 3");
+        }
+    }
+
+    // resources (CO35) and service requirements (CO36): staff view them; the clinic administrator changes them
+    private void resources() {
+        System.out.println("  1. View resources and service requirements");
+        System.out.println("  2. Add a resource (clinic administrator)");
+        System.out.println("  3. Define a service resource requirement (clinic administrator)");
+        System.out.println("  0. Back");
+        switch (ask("Resources choice")) {
+            case "1" -> showResources();
+            case "2" -> {
+                String name = ask("Resource name");
+                ResourceType type = parseResourceType(ask("Type (ROOM, EQUIPMENT, HUMAN_ROLE)"));
+                int quantity = parseCount(ask("Quantity available at the same time"));
+                String location = type == ResourceType.HUMAN_ROLE ? "" : ask("Clinic location (Enter for none)");
+                Resource r = console.addResource(name, type, quantity, location);
+                System.out.println("Resource added: " + describe(r));
+            }
+            case "3" -> {
+                for (ServiceType st : console.getServiceTypes()) {
+                    System.out.println("  " + st);
+                }
+                String service = ask("Service type id");
+                for (Resource r : console.getResources()) {
+                    System.out.println("  " + describe(r));
+                }
+                String resource = ask("Resource name");
+                System.out.println(console.defineResourceRequirement(service, resource, parseCount(ask("Quantity needed"))));
+            }
+            default -> { }
+        }
+    }
+
+    private void showResources() {
+        List<Resource> all = console.getResources();
+        if (all.isEmpty()) {
+            System.out.println("  No resources yet.");
+        }
+        for (Resource r : all) {
+            System.out.println("  " + describe(r));
+        }
+        for (ServiceType st : console.getServiceTypes()) {
+            StringBuilder s = new StringBuilder("  " + st.getId() + " " + st.getName() + " needs: ");
+            if (st.getRequirements().isEmpty()) {
+                s.append("nothing");
+            }
+            for (ResourceRequirement rr : st.getRequirements()) {
+                s.append(rr.getQuantityNeeded()).append(" x ").append(rr.getResource().getName()).append("  ");
+            }
+            System.out.println(s.toString().stripTrailing());
+        }
+    }
+
+    private static String describe(Resource r) {
+        return r.getName() + "  " + r.getType() + " x" + r.getQuantity()
+                + (r.getLocation() == null ? "" : " at " + r.getLocation().getName());
+    }
+
+    private static ResourceType parseResourceType(String text) {
+        String t = text.trim().toUpperCase().replace(' ', '_');
+        for (ResourceType type : ResourceType.values()) {
+            if (type.name().equals(t)) {
+                return type;
+            }
+        }
+        throw new DomainException("the type must be ROOM, EQUIPMENT or HUMAN_ROLE");
+    }
+
+    private static int parseCount(String text) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException e) {
+            throw new DomainException("give a whole number, for example 2");
         }
     }
 

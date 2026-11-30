@@ -46,6 +46,12 @@ public class ReferralMapper extends Mapper {
 
     // CO5: the referral becomes Scheduled. Returns false if the stored referral is no longer usable
     // (not Open or Scheduled), for example because another program cancelled it.
+    // true if the stored referral is still Open or Scheduled (Reschedule: checked, not changed)
+    public boolean isActive(Referral r) {
+        return exists("check referral " + r.getReferralNumber(), "SELECT 1 FROM referrals WHERE id = ? "
+                + "AND status IN ('OPEN', 'SCHEDULED')", id(r, r.getReferralNumber()));
+    }
+
     public boolean markScheduled(Referral r) {
         String what = "schedule referral " + r.getReferralNumber();
         long id = id(r, r.getReferralNumber());

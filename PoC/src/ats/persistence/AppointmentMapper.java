@@ -152,6 +152,43 @@ public class AppointmentMapper extends Mapper {
                 + "AS INTEGER)), 0) FROM appointments WHERE appointment_number GLOB 'A[0-9]*'");
     }
 
+    // ---------------------------------------------------- CO29 cancel, Reschedule Appointment
+
+    // CO29: expected status -> Cancelled, the slot freed (the schema's CHECK: a cancelled appointment
+    // holds no slot). Number, patient, service, professional, date, times, referral and the
+    // appointment_resources rows are kept as history (CO29 note). Returns false if the stored row no
+    // longer has the expected status and slot (changed by another program).
+    public boolean cancel(Appointment a, AppointmentStatus expected, TimeSlot expectedSlot) {
+        return execute("cancel appointment " + a.getAppointmentNumber(), "UPDATE appointments SET status = 'CANCELLED', "
+                + "time_slot_id = NULL WHERE id = ? AND status = ? AND time_slot_id IS ?",
+                id(a, "appointment"), expected, idOrNull(expectedSlot, "time slot")) == 1;
+    }
+
+    // true if a consultation is stored for the appointment (it is then not cancelled)
+    public boolean hasConsultation(Appointment a) {
+        return exists("check the consultation", "SELECT 1 FROM consultations WHERE appointment_id = ?", id(a, "appointment"));
+    }
+
+    // Reschedule: the same row moves from oldSlot to the appointment's new slot, professional, date and
+    // times, only if it is still Confirmed on oldSlot; its allocations are replaced by the new ones.
+    public boolean reschedule(Appointment a, TimeSlot oldSlot) {
+        long id = id(a, "appointment");
+        if (execute("reschedule appointment " + a.getAppointmentNumber(), "UPDATE appointments SET professional_id = ?, "
+                        + "time_slot_id = ?, appointment_date = ?, start_time = ?, end_time = ? "
+                        + "WHERE id = ? AND status = 'CONFIRMED' AND time_slot_id = ?",
+                id(a.getProfessional(), "professional"), id(a.getTimeSlot(), "time slot"), a.getDate(), a.getStartTime(),
+                a.getEndTime(), id, id(oldSlot, oldSlot.getId())) != 1) {
+            return false;
+        }
+        execute("replace the allocations of " + a.getAppointmentNumber(),
+                "DELETE FROM appointment_resources WHERE appointment_id = ?", id);
+        for (Resource r : a.getResources()) {
+            execute("allocate " + r.getName() + " to " + a.getAppointmentNumber(),
+                    "INSERT INTO appointment_resources(appointment_id, resource_id) VALUES (?, ?)", id, id(r, r.getName()));
+        }
+        return true;
+    }
+
     // ---------------------------------------------------- CO5 re-checks against the database
 
     // true if a stored appointment already occupies the slot
@@ -171,6 +208,18 @@ public class AppointmentMapper extends Mapper {
                         + "WHERE b.status IN ('REQUESTED', 'CONFIRMED', 'ARRIVED') AND b.appointment_date = ? "
                         + "AND b.start_time < ? AND ? < b.end_time",
                 rid, rid, ts.getDate(), ts.getEndTime(), ts.getStartTime());
+    }
+
+    // the same, without the appointment `except` (it is moving, so its own use does not count; CO21 rule 4)
+    public int quantityInUse(Resource r, TimeSlot ts, Appointment except) {
+        long rid = id(r, r.getName());
+        return (int) queryLong("check the use of " + r.getName(),
+                "SELECT COALESCE(SUM(rr.quantity_needed), 0) FROM appointments b "
+                        + "JOIN appointment_resources br ON br.appointment_id = b.id AND br.resource_id = ? "
+                        + "JOIN resource_requirements rr ON rr.service_type_id = b.service_type_id AND rr.resource_id = ? "
+                        + "WHERE b.status IN ('REQUESTED', 'CONFIRMED', 'ARRIVED') AND b.appointment_date = ? "
+                        + "AND b.start_time < ? AND ? < b.end_time AND b.id <> ?",
+                rid, rid, ts.getDate(), ts.getEndTime(), ts.getStartTime(), id(except, "appointment"));
     }
 
     // the stored pool size of r

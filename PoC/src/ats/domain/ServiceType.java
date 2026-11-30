@@ -57,6 +57,18 @@ public void addRequirement(Resource r, int quantityNeeded) {
     requirements.add(new ResourceRequirement(r, quantityNeeded));
 }
 
+// CO36: the requirement for r gets quantityNeeded (replaced in place if st already Requires r, so the
+// order of the requirements is kept; added otherwise)
+public void setRequirement(Resource r, int quantityNeeded) {
+    for (int i = 0; i < requirements.size(); i++) {
+        if (requirements.get(i).getResource() == r) {
+            requirements.set(i, new ResourceRequirement(r, quantityNeeded));
+            return;
+        }
+    }
+    addRequirement(r, quantityNeeded);
+}
+
 // the quantity of r this service needs, or 0 if it does not require r
 public int getQuantityNeeded(Resource r) {
     for (ResourceRequirement rr : requirements) {

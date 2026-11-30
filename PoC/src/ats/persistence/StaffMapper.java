@@ -17,6 +17,12 @@ public class StaffMapper extends Mapper {
                 s.getEmployeeId(), s.getFirstName(), s.getLastName(), s.getPhone()));
     }
 
+    // the highest stored E<n> employee number (0 if none)
+    public int highestEmployeeNumber() {
+        return (int) queryLong("read the employee numbers", "SELECT COALESCE(MAX(CAST(SUBSTR(employee_id, 2) AS INTEGER)), 0) "
+                + "FROM administrative_staff WHERE employee_id GLOB 'E[0-9]*'");
+    }
+
     public Map<Long, AdministrativeStaff> loadAll() {
         Map<Long, AdministrativeStaff> result = new LinkedHashMap<>();
         query("load the staff", "SELECT id, employee_id, first_name, last_name, phone FROM administrative_staff ORDER BY id", r -> {

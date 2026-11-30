@@ -469,6 +469,65 @@ return patient.getPatientId() + " " + patient.getFullName()
 }
 
 
+// CO29: Requested, Confirmed or Arrived -> Cancelled. The occupied slot is freed (Occupies broken,
+// isAvailable true) and returned, or null if there was none. Everything else is kept as history: the
+// number, patient, service, professional, date and times, the referral and the allocated resources
+// (a cancelled appointment is no longer counted by the capacity rule because it is not active).
+public TimeSlot cancel() {
+if (!isActive()) {
+throw new DomainException("appointment " + label() + " is " + status + "; only a requested, confirmed or "
++ "arrived appointment can be cancelled");
+}
+if (consultation != null) {
+throw new DomainException("appointment " + label() + " has a consultation; it cannot be cancelled");
+}
+TimeSlot freed = timeSlot;
+if (freed != null) {
+if (freed.getOccupant() == this) {
+freed.setOccupant(null);
+}
+freed.setAvailable(true);
+timeSlot = null;
+}
+status = AppointmentStatus.CANCELLED;
+return freed;
+}
+
+
+// Reschedule Appointment: a Confirmed appointment moves to ts (same appointment, same number, service
+// and referral): the old slot is freed and returned, ts is held, the professional, date and times are
+// those of ts, and the resources are allocated again from the service's current requirements.
+// The caller has checked that ts is bookable.
+public TimeSlot moveTo(TimeSlot ts) {
+if (status != AppointmentStatus.CONFIRMED) {
+throw new DomainException("appointment " + label() + " is " + status + "; only a confirmed appointment can be rescheduled");
+}
+TimeSlot old = timeSlot;
+if (old != null) {
+if (old.getOccupant() == this) {
+old.setOccupant(null);
+}
+old.setAvailable(true);
+}
+ts.setAvailable(false);
+ts.setOccupant(this);
+timeSlot = ts;
+professional = ts.getProfessional();
+date = ts.getDate();
+startTime = ts.getStartTime();
+endTime = ts.getEndTime();
+for (Resource res : resources) {
+res.deallocate(this);
+}
+resources.clear();
+for (ResourceRequirement rr : serviceType.getRequirements()) {
+rr.getResource().allocate(this);
+resources.add(rr.getResource());
+}
+return old;
+}
+
+
 // free the slot if book is cancelled or rescheduled
 public void releaseSlot() {
     

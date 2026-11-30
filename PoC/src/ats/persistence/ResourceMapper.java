@@ -22,6 +22,11 @@ public class ResourceMapper extends Mapper {
                 r.getName(), r.getType(), r.getQuantity(), idOrNull(r.getLocation(), "location")));
     }
 
+    // CO35 re-check: a stored resource already has this name (names are unique, ignoring case)
+    public boolean nameExists(String name) {
+        return exists("check the resource name", "SELECT 1 FROM resources WHERE name = ? COLLATE NOCASE", name.trim());
+    }
+
     public Map<Long, Resource> loadAll(Map<Long, ClinicLocation> locations) {
         Map<Long, Resource> result = new LinkedHashMap<>();
         query("load the resources", "SELECT id, name, type, quantity, location_id FROM resources ORDER BY id", r -> {

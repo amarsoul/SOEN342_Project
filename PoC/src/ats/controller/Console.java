@@ -11,9 +11,12 @@ import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 // this is the controller of the system, each public method is a system operation.
@@ -28,6 +31,10 @@ import java.util.Set;
 // Phase 3b: UC3 Issue Referral (CO14-CO19), Record External Referral, referral use in UC1 and Confirm
 // Pending Appointment, with the same rules: role checked here, one transaction per change, rechecks
 // against the database inside the transaction, reload on failure.
+// Phase 3c: Cancel Appointment (CO29, with Identify Eligible Waitlisted Patients), Reschedule
+// Appointment, the waiting list (CO20, CO28, CO30-CO34, acceptance through UC1) and the resources
+// (CO35, CO36, with the D-09 check of existing bookings). Every status change is a conditional SQL
+// update from the expected status, so a change made by another program is refused, never overwritten.
 public class Console {
 
     private final Database db;
@@ -51,6 +58,20 @@ public class Console {
     private List<Appointment> pendingList = List.of();
     private Appointment currentPending;
     private final Set<String> pendingProposedSlots = new HashSet<>();
+    // UC1 7a: the last specifyService of the current booking found no slot (CO20 is then allowed)
+    private boolean noSlotsFound = false;
+    // Reschedule Appointment: the appointment being moved, the slots proposed for it, the chosen slot
+    private Appointment currentReschedule;
+    private final Set<String> rescheduleProposedSlots = new HashSet<>();
+    private TimeSlot rescheduleSlot;
+    // Telephone offers, kept for this session only (they are not stored; D-25 style session state):
+    //  - freedSlots: slot code -> code of the service whose appointment freed it (cancel or reschedule),
+    //    so CO29's "requested service = the cancelled appointment's service" also applies to the offer;
+    //  - unansweredOffers: slot code -> ids of the entries that did not answer an offer of that slot,
+    //    which CO30 (G) skips for that slot. Both are cleared when the user switches account or the
+    //    program ends; a failed transaction keeps them (they record calls that were made).
+    private final Map<String, String> freedSlots = new HashMap<>();
+    private final Map<String, Set<Long>> unansweredOffers = new HashMap<>();
     private boolean broken = false;
 
     public Console(Database db, Registries registries, UserAccount currentUser) {
@@ -119,6 +140,7 @@ public class Console {
     public List<TimeSlot> specifyService(String serviceTypeId, LocalDate fromDate, LocalDate toDate) {
         Appointment booking = requireBooking();
         proposedSlots.clear();   // a new request replaces the earlier proposals
+        noSlotsFound = false;
         ServiceType st = reg.serviceTypes().find(serviceTypeId);
         if (st == null) {
             throw new DomainException("no service type with id " + serviceTypeId);
@@ -138,6 +160,7 @@ public class Console {
         slots.sort(TimeSlots.BY_DATE_AND_TIME);
 
         if (slots.isEmpty()) {
+            noSlotsFound = true;   // UC1 7a: the patient may now be added to the waiting list (CO20)
             throw new DomainException("no slots available");
         }
         for (TimeSlot ts : slots) {
@@ -190,9 +213,7 @@ public class Console {
             if (referral != null && !mappers.referrals.markScheduled(referral)) {
                 throw new DomainException("referral " + referral.getReferralNumber() + " is no longer valid");
             }
-            if (offer != null && offer.concerns(a.getPatient())) {
-                mappers.waitingList.markScheduled(offer, a);
-            }
+            scheduleAcceptedOffer(offer, ts, a);
             mappers.activityLog.insert(entry);
             return n;
         }));
@@ -200,20 +221,60 @@ public class Console {
         reg.activityLog().add(entry);
         currentAppointment = null;
         proposedSlots.clear();
+        noSlotsFound = false;
+        forgetOfferSession(ts);
         return number;
     }
 
-    // CO5 step 2 (T1): the in-memory hold protects only this program; check the stored state too
+    // CO5 step 2 (T1): the in-memory hold protects only this program; check the stored state too:
+    // the slot is free, its stored offer (if any) is this patient's and is the one this program knows,
+    // the service's stored resource requirements are the ones in memory, and every resource has room.
     private void recheckBooking(Appointment a, TimeSlot ts) {
         if (!mappers.timeSlots.exists(ts) || mappers.appointments.isSlotOccupied(ts)
                 || mappers.waitingList.isOfferedToAnotherPatient(ts, a.getPatient())) {
             throw new DomainException("slot no longer available");
         }
+        checkStoredOffer(ts);
+        checkRequirementsUnchanged(a.getServiceType());
         for (ResourceRequirement rr : a.getServiceType().getRequirements()) {
             Resource r = rr.getResource();
             if (mappers.appointments.quantityInUse(r, ts) + rr.getQuantityNeeded() > mappers.appointments.quantity(r)) {
                 throw new DomainException("slot no longer available (" + r.getName() + " is fully used at that time)");
             }
+        }
+    }
+
+    // the offer of ts in the database must be the one this program knows (made, accepted, declined or
+    // withdrawn by another program otherwise): the transaction is refused and the data is reloaded
+    private void checkStoredOffer(TimeSlot ts) {
+        long[] stored = mappers.waitingList.offerOf(ts);
+        WaitingListEntry known = ts.getOffer();
+        if (stored == null && known != null) {
+            throw new DomainException("the waiting list offer of slot " + ts.getId() + " was closed in another session; "
+                    + "the data was reloaded, select the slot again");
+        }
+        if (stored != null && (known == null || known.getDbId() != stored[0])) {
+            throw new DomainException("slot " + ts.getId() + " was offered to a waiting list patient in another session; "
+                    + "the data was reloaded, select the slot again");
+        }
+    }
+
+    // the stored resource requirements of st must be the ones this program uses for its capacity check
+    private void checkRequirementsUnchanged(ServiceType st) {
+        Map<Long, Integer> inMemory = new HashMap<>();
+        for (ResourceRequirement rr : st.getRequirements()) {
+            inMemory.put(rr.getResource().getDbId(), rr.getQuantityNeeded());
+        }
+        if (!mappers.serviceTypes.requirementsOf(st).equals(inMemory)) {
+            throw new DomainException("the resource requirements of " + st.getName() + " were changed in another "
+                    + "session; the data was reloaded, search again");
+        }
+    }
+
+    // CO5 (G): the slot was offered to this patient: the entry becomes Scheduled with the appointment
+    private void scheduleAcceptedOffer(WaitingListEntry offer, TimeSlot ts, Appointment a) {
+        if (offer != null && offer.concerns(a.getPatient()) && !mappers.waitingList.markScheduled(offer, ts, a)) {
+            throw new DomainException("the waiting list offer of slot " + ts.getId() + " was closed in another session");
         }
     }
 
@@ -1341,13 +1402,12 @@ public class Console {
             if (referral != null && !mappers.referrals.markScheduled(referral)) {
                 throw new DomainException("referral " + referral.getReferralNumber() + " is no longer valid");
             }
-            if (offer != null && offer.concerns(a.getPatient())) {
-                mappers.waitingList.markScheduled(offer, a);
-            }
+            scheduleAcceptedOffer(offer, ts, a);
             mappers.activityLog.insert(entry);
             return n;
         }));
         reg.activityLog().add(entry);
+        forgetOfferSession(ts);
         currentPending = null;
         pendingList = List.of();
         pendingProposedSlots.clear();
@@ -1432,6 +1492,719 @@ public class Console {
                 + "\n  Status: " + a.getStatus();
     }
 
+    // ============================================================================================
+    // Phase 3c: Cancel and Reschedule Appointment, waiting list, telephone offers, resources
+    // ============================================================================================
+
+    // what cancelAppointment and confirmReschedule return: the appointment, the slot it freed (null if
+    // none) and the Waiting entries eligible for that slot, ranked as CO29 says
+    public record FreedSlot(Appointment appointment, TimeSlot freedSlot, List<WaitingListEntry> eligible) {}
+
+    // ------------- lookups for staff -------------
+
+    // the requested, confirmed or arrived appointments of a patient that have a number, by date
+    public List<Appointment> getActiveAppointmentsOf(String patientId) {
+        requireAdministrative("manage appointments");
+        Patient p = patientId == null ? null : reg.patients().find(patientId);
+        if (p == null) {
+            throw new DomainException("no patient with id " + patientId);
+        }
+        List<Appointment> result = new ArrayList<>();
+        for (Appointment a : reg.appointments().getConfirmed()) {
+            if (a.getPatient() == p && a.isActive()) {
+                result.add(a);
+            }
+        }
+        result.sort((x, y) -> x.getDate().equals(y.getDate()) ? x.getStartTime().compareTo(y.getStartTime())
+                : x.getDate().compareTo(y.getDate()));
+        return result;
+    }
+
+    // ------------- CO29 Cancel Appointment (+ Identify Eligible Waitlisted Patients) -------------
+
+    // the appointment becomes Cancelled (kept, with its number, referral, consultation link and resource
+    // allocations as history); its slot is freed; the log entry is stored in the same transaction.
+    // Returns the freed slot and the eligible Waiting entries, ranked.
+    public FreedSlot cancelAppointment(String appointmentNumber) {
+        requireAdministrative("cancel appointments");
+        Appointment a = appointmentNumber == null ? null : reg.appointments().find(appointmentNumber);
+        if (a == null) {
+            throw new DomainException("no appointment with number " + (appointmentNumber == null ? "" : appointmentNumber.trim()));
+        }
+        if (!a.isActive()) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is " + a.getStatus()
+                    + "; only a requested, confirmed or arrived appointment can be cancelled");
+        }
+        if (a.getConsultation() != null) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " has a consultation; it cannot be cancelled");
+        }
+        AppointmentStatus expected = a.getStatus();
+        TimeSlot slot = a.getTimeSlot();
+        ServiceType st = a.getServiceType();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "cancel appointment", "Appointment", a.getPatient());
+        List<Long> storedEligible = persist(() -> db.inTransaction(c -> {
+            if (mappers.appointments.hasConsultation(a)) {
+                throw new DomainException("appointment " + a.getAppointmentNumber() + " has a consultation; it cannot be cancelled");
+            }
+            if (!mappers.appointments.cancel(a, expected, slot)) {
+                throw changedElsewhere("appointment " + a.getAppointmentNumber());
+            }
+            mappers.activityLog.insert(entry);
+            return slot == null ? List.<Long>of() : mappers.waitingList.eligibleIds(slot, st);
+        }));
+        a.cancel();
+        reg.activityLog().add(entry);
+        if (currentReschedule == a) {
+            cancelReschedule();
+        }
+        return freed(a, slot, st, storedEligible);
+    }
+
+    // after a slot was freed: remembers it for the offers of this session and ranks the eligible entries.
+    // If the stored ranking differs from this program's (another program changed the waiting list), the
+    // registries are reloaded first, so the list shown is the stored one.
+    private FreedSlot freed(Appointment a, TimeSlot slot, ServiceType st, List<Long> storedEligible) {
+        if (slot == null) {
+            return new FreedSlot(a, null, List.of());
+        }
+        String slotKey = key(slot.getId());
+        freedSlots.put(slotKey, st.getId());
+        unansweredOffers.remove(slotKey);
+        List<WaitingListEntry> eligible = reg.waitingList().eligibleFor(slot, st);
+        if (!ids(eligible).equals(storedEligible)) {
+            String number = a.getAppointmentNumber();
+            reloadAfterCommit();
+            a = reg.appointments().find(number);
+            slot = reg.timeSlots().find(slotKey);
+            eligible = reg.waitingList().eligibleFor(slot, reg.serviceTypes().find(st.getId()));
+        }
+        return new FreedSlot(a, slot, eligible);
+    }
+
+    private static List<Long> ids(List<WaitingListEntry> entries) {
+        return entries.stream().map(WaitingListEntry::getDbId).toList();
+    }
+
+    private static DomainException changedElsewhere(String what) {
+        return new DomainException(what + " was changed in another session; nothing was changed here and the data "
+                + "was reloaded");
+    }
+
+    // ------------- Reschedule Appointment (use case; no numbered contract) -------------
+
+    // selects a Confirmed appointment to move; returns its details
+    public String startReschedule(String appointmentNumber) {
+        requireAdministrative("reschedule appointments");
+        cancelReschedule();
+        Appointment a = appointmentNumber == null ? null : reg.appointments().find(appointmentNumber);
+        if (a == null) {
+            throw new DomainException("no appointment with number " + (appointmentNumber == null ? "" : appointmentNumber.trim()));
+        }
+        if (a.getStatus() != AppointmentStatus.CONFIRMED) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is " + a.getStatus()
+                    + "; only a confirmed appointment can be rescheduled");
+        }
+        currentReschedule = a;
+        return a.details();
+    }
+
+    // the slots the appointment can move to, between fromDate and toDate: bookable for its service (CO21,
+    // the appointment's own resource use not counted), not its current slot, not offered to a waiting
+    // list patient, with a professional who provides the service and whom the referral (if any) covers
+    public List<TimeSlot> searchRescheduleSlots(LocalDate fromDate, LocalDate toDate) {
+        Appointment a = requireReschedule();
+        rescheduleProposedSlots.clear();
+        rescheduleSlot = null;
+        if (fromDate == null || toDate == null) {
+            throw new DomainException("give the from and to dates");
+        }
+        if (fromDate.isAfter(toDate)) {
+            throw new DomainException("the from date is after the to date");
+        }
+        ServiceType st = a.getServiceType();
+        List<TimeSlot> slots = new ArrayList<>();
+        for (HealthcareProfessional hp : st.getProviders()) {
+            for (TimeSlot ts : hp.getBookableSlots(fromDate, toDate, st, a)) {
+                if (ts != a.getTimeSlot() && ts.getOffer() == null && referralCovers(a, hp)) {
+                    slots.add(ts);
+                }
+            }
+        }
+        slots.sort(TimeSlots.BY_DATE_AND_TIME);
+        if (slots.isEmpty()) {
+            throw new DomainException("no slots available for " + st.getName() + " from " + fromDate + " to " + toDate);
+        }
+        for (TimeSlot ts : slots) {
+            rescheduleProposedSlots.add(key(ts.getId()));
+        }
+        return slots;
+    }
+
+    // chooses one of the proposed slots (checked again); returns what will change
+    public String selectRescheduleSlot(String slotId) {
+        Appointment a = requireReschedule();
+        TimeSlot ts = slotId == null ? null : reg.timeSlots().find(slotId);
+        if (ts == null) {
+            throw new DomainException("no time slot with id " + slotId);
+        }
+        if (!rescheduleProposedSlots.contains(key(ts.getId()))) {
+            throw new DomainException("slot " + ts.getId() + " is not in the proposed list; search the slots for the "
+                    + "new dates first");
+        }
+        checkRescheduleTarget(a, ts);
+        rescheduleSlot = ts;
+        return "Move appointment " + a.getAppointmentNumber() + " (" + a.getServiceType().getName() + ")"
+                + "\n  from: " + a.getTimeSlot()
+                + "\n  to:   " + ts;
+    }
+
+    // moves the appointment in one transaction: the stored appointment must still be Confirmed on its old
+    // slot and the new slot still free, not offered, with the same resource requirements and enough
+    // capacity; the referral must still be active. The same row keeps its number; the old slot is freed,
+    // the new one occupied, the allocations replaced and the move logged. Returns the freed old slot with
+    // the eligible waiting list entries (same matching rules as CO29).
+    public FreedSlot confirmReschedule() {
+        Appointment a = requireReschedule();
+        TimeSlot ts = rescheduleSlot;
+        if (ts == null) {
+            throw new DomainException("select the new time slot first");
+        }
+        checkRescheduleTarget(a, ts);
+        TimeSlot old = a.getTimeSlot();
+        ServiceType st = a.getServiceType();
+        Referral referral = a.getReferral();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "reschedule appointment", "Appointment", a.getPatient());
+        List<Long> storedEligible = persist(() -> db.inTransaction(c -> {
+            if (!mappers.timeSlots.exists(ts) || mappers.appointments.isSlotOccupied(ts) || mappers.waitingList.offerOf(ts) != null) {
+                throw new DomainException("slot " + ts.getId() + " is no longer available; the appointment was not moved");
+            }
+            checkRequirementsUnchanged(st);
+            for (ResourceRequirement rr : st.getRequirements()) {
+                Resource r = rr.getResource();
+                if (mappers.appointments.quantityInUse(r, ts, a) + rr.getQuantityNeeded() > mappers.appointments.quantity(r)) {
+                    throw new DomainException("slot " + ts.getId() + " is no longer available (" + r.getName()
+                            + " is fully used at that time); the appointment was not moved");
+                }
+            }
+            if (referral != null && !mappers.referrals.isActive(referral)) {
+                throw new DomainException("referral " + referral.getReferralNumber() + " is no longer valid; "
+                        + "the appointment was not moved");
+            }
+            a.moveTo(ts);
+            if (!mappers.appointments.reschedule(a, old)) {
+                throw changedElsewhere("appointment " + a.getAppointmentNumber());
+            }
+            mappers.activityLog.insert(entry);
+            return mappers.waitingList.eligibleIds(old, st);
+        }));
+        reg.activityLog().add(entry);
+        currentReschedule = null;
+        rescheduleProposedSlots.clear();
+        rescheduleSlot = null;
+        forgetOfferSession(ts);
+        return freed(a, old, st, storedEligible);
+    }
+
+    // leaves the reschedule workflow; nothing was changed
+    public void cancelReschedule() {
+        currentReschedule = null;
+        rescheduleProposedSlots.clear();
+        rescheduleSlot = null;
+    }
+
+    public Appointment getCurrentReschedule() {
+        return currentReschedule;
+    }
+
+    private Appointment requireReschedule() {
+        requireAdministrative("reschedule appointments");
+        if (currentReschedule == null) {
+            throw new DomainException("select the appointment to reschedule first");
+        }
+        if (currentReschedule.getStatus() != AppointmentStatus.CONFIRMED) {
+            Appointment a = currentReschedule;
+            cancelReschedule();
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is " + a.getStatus()
+                    + "; only a confirmed appointment can be rescheduled");
+        }
+        return currentReschedule;
+    }
+
+    // the CO4 rules for the new slot (the appointment's own slot and resource use do not count)
+    private void checkRescheduleTarget(Appointment a, TimeSlot ts) {
+        HealthcareProfessional hp = ts.getProfessional();
+        if (ts == a.getTimeSlot()) {
+            throw new DomainException("appointment " + a.getAppointmentNumber() + " is already in slot " + ts.getId());
+        }
+        if (!hp.provides(a.getServiceType())) {
+            throw new DomainException(hp.getFullName() + " does not provide " + a.getServiceType().getName());
+        }
+        if (ts.getOffer() != null || !ts.isBookable(a.getServiceType(), a)) {
+            throw new DomainException("slot " + ts.getId() + " is no longer available");
+        }
+        if (!referralCovers(a, hp)) {
+            throw new DomainException(a.getReferral() == null
+                    ? a.getServiceType().getName() + " requires a referral and appointment " + a.getAppointmentNumber() + " has none"
+                    : "referral " + a.getReferral().getReferralNumber() + " does not cover " + hp.getFullName()
+                    + "; choose a slot of a professional it covers");
+        }
+    }
+
+    // the appointment's referral still allows hp: active and requesting the service's specialty or hp.
+    // Without a referral, only a service that requires none.
+    private static boolean referralCovers(Appointment a, HealthcareProfessional hp) {
+        Referral r = a.getReferral();
+        if (r == null) {
+            return !a.getServiceType().isRequiresReferral();
+        }
+        return r.isActive() && (r.getRequestedProfessional() == hp
+                || (r.getRequestedSpecialty() != null && r.getRequestedSpecialty() == a.getServiceType().getSpecialty()));
+    }
+
+    // ------------- CO28 Request Waiting List Placement, CO20 addToWaitingList -------------
+
+    // CO28: a Patient account (only for its own patient; the priority is then Routine) or Administrative
+    // Staff (who give the priority) place a patient on the waiting list. Ids may be blank when not given:
+    // professional by HP code or licence, specialty by name or code, service type by id. At least a
+    // professional, a specialty or both dates. The entry and its log entry are saved in one transaction.
+    public WaitingListEntry requestWaitingListPlacement(String patientId, String professionalId, String specialtyId,
+                                                        String serviceTypeId, LocalDate fromDate, LocalDate toDate,
+                                                        String reason, Priority priority) {
+        checkUsable();
+        Role role = currentUser.role();
+        Patient p = patientId == null || patientId.isBlank() ? null : reg.patients().find(patientId.trim());
+        if (role == Role.PATIENT) {
+            if (p == null || currentUser.getPerson() != p) {
+                throw new DomainException("access denied: a patient account can request a waiting list placement only "
+                        + "for its own patient");
+            }
+            if (priority != null && priority != Priority.ROUTINE) {
+                throw new DomainException("only administrative staff set the priority; a patient's request is ROUTINE");
+            }
+            priority = Priority.ROUTINE;
+        } else if (!role.isAdministrative()) {
+            throw new DomainException("access denied: a " + role + " account cannot request a waiting list placement");
+        } else {
+            if (p == null) {
+                throw new DomainException("no patient with id " + (patientId == null ? "" : patientId.trim()));
+            }
+            if (priority == null) {
+                throw new DomainException("the priority is required (URGENT, HIGH or ROUTINE)");
+            }
+        }
+        HealthcareProfessional hp = blank(professionalId) ? null : waitlistProfessional(professionalId);
+        MedicalSpecialty ms = null;
+        if (!blank(specialtyId)) {
+            ms = findSpecialtyByNameOrCode(specialtyId);
+            if (ms == null) {
+                throw new DomainException("no specialty " + specialtyId.trim());
+            }
+        }
+        ServiceType st = null;
+        if (!blank(serviceTypeId)) {
+            st = reg.serviceTypes().find(serviceTypeId);
+            if (st == null) {
+                throw new DomainException("no service type with id " + serviceTypeId.trim());
+            }
+        }
+        if (hp != null && st != null && !hp.provides(st)) {
+            throw new DomainException(hp.getFullName() + " does not provide " + st.getName());
+        }
+        if (toDate != null && toDate.isBefore(SystemDate.today())) {
+            throw new DomainException("the date range ends on " + toDate + ", which is past");
+        }
+        return saveEntry(WaitingListEntry.request(p, currentUser, hp, ms, st, fromDate, toDate, reason, priority,
+                SystemDate.now()));
+    }
+
+    // CO20 (UC1 7a): the booking underway found no slot; the patient is placed on the waiting list for its
+    // service, the service's specialty and the requested dates (and a professional who provides the
+    // service, if given). The unfinished booking is then discarded: no appointment, no number.
+    public WaitingListEntry addToWaitingList(String reason, Priority priority, String professionalId) {
+        requireAdministrative("add patients to the waiting list");
+        Appointment a = requireBooking();
+        if (a.getServiceType() == null || !noSlotsFound) {
+            throw new DomainException("a patient is added to the waiting list from a booking only when no slot was "
+                    + "found for the requested service and dates");
+        }
+        ServiceType st = a.getServiceType();
+        HealthcareProfessional hp = blank(professionalId) ? null : waitlistProfessional(professionalId);
+        if (hp != null && !hp.provides(st)) {
+            throw new DomainException(hp.getFullName() + " does not provide " + st.getName());
+        }
+        LocalDate[] range = a.preferredDates();
+        WaitingListEntry w = WaitingListEntry.request(a.getPatient(), currentUser, hp, st.getSpecialty(), st,
+                range[0], range[1], reason, priority, SystemDate.now());
+        saveEntry(w);
+        cancelBooking();
+        noSlotsFound = false;
+        return w;
+    }
+
+    private WaitingListEntry saveEntry(WaitingListEntry w) {
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "add to waiting list", "WaitingListEntry",
+                w.getPatient());
+        persist(() -> db.inTransaction(c -> {
+            mappers.waitingList.insert(w);
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        reg.waitingList().register(w);
+        reg.activityLog().add(entry);
+        return w;
+    }
+
+    private HealthcareProfessional waitlistProfessional(String professionalId) {
+        HealthcareProfessional hp = reg.professionals().find(professionalId.trim());
+        if (hp == null) {
+            throw new DomainException("no clinic professional with id " + professionalId.trim());
+        }
+        return hp;
+    }
+
+    // ------------- viewing the waiting list -------------
+
+    // staff: the Waiting and Offered entries (or every entry, with its history), ranked
+    public List<WaitingListEntry> getWaitingList(boolean includeClosed) {
+        requireAdministrative("view the waiting list");
+        if (!includeClosed) {
+            return reg.waitingList().active();
+        }
+        return reg.waitingList().getAll().stream().sorted(WaitingList.RANKING).toList();
+    }
+
+    // a patient's entries: staff, or the patient's own account
+    public List<WaitingListEntry> getWaitingListOf(String patientId) {
+        checkUsable();
+        Patient p = patientId == null ? null : reg.patients().find(patientId.trim());
+        if (currentUser.role() == Role.PATIENT) {
+            if (p == null || currentUser.getPerson() != p) {
+                throw new DomainException("access denied: a patient account sees only its own waiting list entries");
+            }
+        } else {
+            requireAdministrative("view the waiting list");
+            if (p == null) {
+                throw new DomainException("no patient with id " + patientId);
+            }
+        }
+        return reg.waitingList().forPatient(p);
+    }
+
+    // the Waiting entries eligible for a free slot, ranked (CO29 rules; the requested service must be the
+    // one whose appointment freed the slot in this session, or else one that the slot can serve)
+    public List<WaitingListEntry> getEligibleEntries(String slotId) {
+        requireAdministrative("offer appointments");
+        TimeSlot ts = requireSlot(slotId);
+        return reg.waitingList().eligibleFor(ts, freedService(ts));
+    }
+
+    // true if slotId was freed by a cancellation or a reschedule in this session and not booked again since
+    // (the CO30 precondition)
+    public boolean isFreedInThisSession(String slotId) {
+        requireAdministrative("offer appointments");
+        return freedSlots.containsKey(key(requireSlot(slotId).getId()));
+    }
+
+    // the slots freed by a cancellation or a reschedule in this session that are still free (CO30 candidates)
+    public List<TimeSlot> getFreedSlots() {
+        requireAdministrative("offer appointments");
+        List<TimeSlot> slots = new ArrayList<>();
+        for (String code : freedSlots.keySet()) {
+            TimeSlot ts = reg.timeSlots().find(code);
+            if (ts != null && ts.isAvailable() && ts.getOccupant() == null) {
+                slots.add(ts);
+            }
+        }
+        slots.sort(TimeSlots.BY_DATE_AND_TIME);
+        return slots;
+    }
+
+    // ids of the entries that did not answer an offer of this slot in this session (CO30 (G) skips them)
+    public Set<Long> getUnansweredEntries(String slotId) {
+        requireAdministrative("offer appointments");
+        return Set.copyOf(unansweredOffers.getOrDefault(key(requireSlot(slotId).getId()), Set.of()));
+    }
+
+    // ------------- CO30-CO34 telephone offers and waiting list administration -------------
+
+    // CO30: the next eligible entry gets the free slot: Waiting -> Offered, the slot held for that patient
+    // (it stays available, CO21 rule 2). Precondition (CO30): the slot was freed by cancelAppointment() or,
+    // as the Task 6 extension, by confirmReschedule(), in this session (freedSlots); an ordinary free slot
+    // is refused. Rechecked in the database: the slot is free and not offered, the entry is still Waiting,
+    // and the stored ranking puts it next. Answering an existing offer (UC1, CO31-CO33) needs no session.
+    public String offerAppointment(long entryId, String slotId) {
+        requireAdministrative("offer appointments");
+        TimeSlot ts = requireSlot(slotId);
+        WaitingListEntry w = requireEntry(entryId);
+        if (ts.getDate().isBefore(SystemDate.today())) {
+            throw new DomainException("slot " + ts.getId() + " is in the past");
+        }
+        if (!ts.isAvailable() || ts.getOccupant() != null) {
+            throw new DomainException("slot " + ts.getId() + " is not free");
+        }
+        if (ts.getOffer() != null) {
+            throw new DomainException("slot " + ts.getId() + " is already offered to waiting list entry "
+                    + ts.getOffer().getDbId() + " (" + ts.getOffer().getPatient().getFullName() + ")");
+        }
+        w.checkStatus(WaitingListEntry.Status.WAITING, "offered a slot");
+        ServiceType freedService = freedService(ts);
+        if (!w.matches(ts, freedService)) {
+            throw new DomainException("waiting list entry " + entryId + " does not match slot " + ts.getId()
+                    + " (wants " + w.criteria() + ")");
+        }
+        Set<Long> skipped = unansweredOffers.getOrDefault(key(ts.getId()), Set.of());
+        if (skipped.contains(entryId)) {
+            throw new DomainException("waiting list entry " + entryId + " did not answer an offer of slot " + ts.getId()
+                    + " in this session; offer it to the next eligible patient");
+        }
+        WaitingListEntry next = reg.waitingList().nextToOffer(ts, freedService, skipped);
+        if (next != w) {
+            throw new DomainException("waiting list entry " + entryId + " is not next for slot " + ts.getId()
+                    + ": entry " + next.getDbId() + " (" + next.getPatient().getFullName() + ", " + next.getPriority()
+                    + ") ranks first");
+        }
+        if (!freedSlots.containsKey(key(ts.getId()))) {
+            throw new DomainException("slot " + ts.getId() + " was not freed by a cancellation or a reschedule in this "
+                    + "session; only such a slot can be offered to a waiting list patient (CO30)");
+        }
+        persist(() -> db.inTransaction(c -> {
+            if (!mappers.timeSlots.exists(ts) || mappers.appointments.isSlotOccupied(ts)) {
+                throw new DomainException("slot " + ts.getId() + " is no longer free");
+            }
+            if (mappers.waitingList.offerOf(ts) != null) {
+                throw new DomainException("slot " + ts.getId() + " was already offered in another session");
+            }
+            Long storedNext = null;
+            for (long id : mappers.waitingList.eligibleIds(ts, freedService)) {
+                if (!skipped.contains(id)) {
+                    storedNext = id;
+                    break;
+                }
+            }
+            if (storedNext == null || storedNext != entryId) {
+                throw changedElsewhere("the waiting list");
+            }
+            if (!mappers.waitingList.markOffered(w, ts)) {
+                throw changedElsewhere("waiting list entry " + entryId);
+            }
+            return null;
+        }));
+        w.offer(ts);
+        return "Slot " + ts.getId() + " (" + ts.getDate() + " " + ts.getStartTime() + ") is offered to "
+                + w.getPatient().getFullName() + " (entry " + entryId + "). If the patient accepts, book it with option 5.";
+    }
+
+    // CO31: the patient declined: Offered -> OfferDeclined, the slot released (no log entry: CO31 has none)
+    public String declineOffer(long entryId) {
+        requireAdministrative("record offer answers");
+        WaitingListEntry w = requireEntry(entryId);
+        w.checkStatus(WaitingListEntry.Status.OFFERED, "declined");
+        TimeSlot ts = w.getOfferedSlot();
+        persist(() -> db.inTransaction(c -> {
+            if (!mappers.waitingList.markDeclined(w, ts)) {
+                throw changedElsewhere("waiting list entry " + entryId);
+            }
+            return null;
+        }));
+        w.decline();
+        return "Entry " + entryId + " (" + w.getPatient().getFullName() + ") declined slot " + ts.getId()
+                + "; the slot is free to offer to the next eligible patient.";
+    }
+
+    // CO32: the patient could not be reached: Offered -> Waiting, the slot released, logged. That entry is
+    // not offered the same slot again in this session (CO30 (G)).
+    public String recordOfferNotAnswered(long entryId) {
+        requireAdministrative("record offer answers");
+        WaitingListEntry w = requireEntry(entryId);
+        w.checkStatus(WaitingListEntry.Status.OFFERED, "recorded as not answered");
+        TimeSlot ts = w.getOfferedSlot();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "offer not answered", "WaitingListEntry", w.getPatient());
+        persist(() -> db.inTransaction(c -> {
+            if (!mappers.waitingList.markNotAnswered(w, ts)) {
+                throw changedElsewhere("waiting list entry " + entryId);
+            }
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        w.notAnswered();
+        reg.activityLog().add(entry);
+        unansweredOffers.computeIfAbsent(key(ts.getId()), k -> new LinkedHashSet<>()).add(entryId);
+        return "Entry " + entryId + " (" + w.getPatient().getFullName() + ") did not answer; it is WAITING again and "
+                + "slot " + ts.getId() + " can be offered to the next eligible patient.";
+    }
+
+    // CO33: any entry that is not Scheduled or Removed becomes Removed (an offer is released), logged
+    public String removeFromWaitingList(long entryId) {
+        requireAdministrative("remove waiting list entries");
+        WaitingListEntry w = requireEntry(entryId);
+        if (w.getStatus() == WaitingListEntry.Status.SCHEDULED || w.getStatus() == WaitingListEntry.Status.REMOVED) {
+            throw new DomainException("waiting list entry " + entryId + " is " + w.getStatus() + " and cannot be removed");
+        }
+        WaitingListEntry.Status expected = w.getStatus();
+        TimeSlot offered = w.getOfferedSlot();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "remove from waiting list", "WaitingListEntry",
+                w.getPatient());
+        persist(() -> db.inTransaction(c -> {
+            if (!mappers.waitingList.markRemoved(w, expected, offered)) {
+                throw changedElsewhere("waiting list entry " + entryId);
+            }
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        w.remove();
+        reg.activityLog().add(entry);
+        return "Entry " + entryId + " (" + w.getPatient().getFullName() + ") is REMOVED"
+                + (offered == null ? "." : "; slot " + offered.getId() + " is no longer offered to this patient.");
+    }
+
+    // CO34: a Waiting entry's priority, logged; the ranking changes at once
+    public String updateWaitingListPriority(long entryId, Priority priority) {
+        requireAdministrative("change waiting list priorities");
+        WaitingListEntry w = requireEntry(entryId);
+        if (priority == null) {
+            throw new DomainException("the priority must be URGENT, HIGH or ROUTINE");
+        }
+        w.checkStatus(WaitingListEntry.Status.WAITING, "given a new priority");
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "update waiting list priority", "WaitingListEntry",
+                w.getPatient());
+        persist(() -> db.inTransaction(c -> {
+            if (!mappers.waitingList.updatePriority(w, priority)) {
+                throw changedElsewhere("waiting list entry " + entryId);
+            }
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        w.changePriority(priority);
+        reg.activityLog().add(entry);
+        return "Entry " + entryId + " (" + w.getPatient().getFullName() + ") now has priority " + priority + ".";
+    }
+
+    private WaitingListEntry requireEntry(long entryId) {
+        WaitingListEntry w = reg.waitingList().find(entryId);
+        if (w == null) {
+            throw new DomainException("no waiting list entry " + entryId);
+        }
+        return w;
+    }
+
+    private TimeSlot requireSlot(String slotId) {
+        TimeSlot ts = slotId == null || slotId.isBlank() ? null : reg.timeSlots().find(slotId.trim());
+        if (ts == null) {
+            throw new DomainException("no time slot with id " + (slotId == null ? "" : slotId.trim()));
+        }
+        return ts;
+    }
+
+    // the service whose appointment freed ts in this session, or null
+    private ServiceType freedService(TimeSlot ts) {
+        String code = freedSlots.get(key(ts.getId()));
+        return code == null ? null : reg.serviceTypes().find(code);
+    }
+
+    // the slot is booked again: the offer session for it is over
+    private void forgetOfferSession(TimeSlot ts) {
+        if (ts != null) {
+            freedSlots.remove(key(ts.getId()));
+            unansweredOffers.remove(key(ts.getId()));
+        }
+    }
+
+    // ------------- CO35 addResource, CO36 defineResourceRequirement (Clinic Administrator) -------------
+
+    // CO35: a new resource. Name unique (ignoring case), type, quantity > 0; a location only for a room or
+    // equipment (D-13: a human role is not tied to a place). No log entry: CO35 has none.
+    public Resource addResource(String name, ResourceType type, int quantity, String locationName) {
+        requireClinicAdministrator("add resources");
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty()) {
+            throw new DomainException("the resource name is required");
+        }
+        if (n.length() > 60) {
+            throw new DomainException("a resource name has at most 60 characters");
+        }
+        if (reg.resources().find(n) != null) {
+            throw new DomainException("a resource named " + reg.resources().find(n).getName() + " already exists");
+        }
+        if (type == null) {
+            throw new DomainException("the type is required (ROOM, EQUIPMENT or HUMAN_ROLE)");
+        }
+        if (quantity <= 0) {
+            throw new DomainException("the quantity must be at least 1");
+        }
+        ClinicLocation location = null;
+        if (!blank(locationName)) {
+            if (type == ResourceType.HUMAN_ROLE) {
+                throw new DomainException("a human role is not tied to a clinic location; leave the location empty");
+            }
+            location = reg.locations().find(locationName.trim());
+            if (location == null) {
+                throw new DomainException("no clinic location " + locationName.trim());
+            }
+        }
+        Resource r = new Resource(n, type, quantity, location);
+        persist(() -> db.inTransaction(c -> {
+            if (mappers.resources.nameExists(n)) {
+                throw new DomainException("a resource named " + n + " was added in another session");
+            }
+            mappers.resources.insert(r);
+            return null;
+        }));
+        reg.resources().register(r);
+        return r;
+    }
+
+    // CO36: st requires quantityNeeded of the resource (a new requirement, or the existing one changed).
+    // 0 < quantityNeeded <= the resource's quantity, and (D-09) the change must not overload the resource
+    // for appointments already booked: checked on the stored bookings inside the transaction. On a refusal
+    // nothing changes, in the database or in memory.
+    public String defineResourceRequirement(String serviceTypeId, String resourceName, int quantityNeeded) {
+        requireClinicAdministrator("define resource requirements");
+        ServiceType st = serviceTypeId == null || serviceTypeId.isBlank() ? null : reg.serviceTypes().find(serviceTypeId);
+        if (st == null) {
+            throw new DomainException("no service type with id " + (serviceTypeId == null ? "" : serviceTypeId.trim()));
+        }
+        Resource r = reg.resources().find(resourceName);
+        if (r == null) {
+            throw new DomainException("no resource named " + (resourceName == null ? "" : resourceName.trim()));
+        }
+        if (quantityNeeded <= 0) {
+            throw new DomainException("the quantity needed must be at least 1");
+        }
+        if (quantityNeeded > r.getQuantity()) {
+            throw new DomainException("the quantity needed (" + quantityNeeded + ") is more than the " + r.getQuantity()
+                    + " " + r.getName() + " the clinic has");
+        }
+        int before = st.getQuantityNeeded(r);
+        persist(() -> db.inTransaction(c -> {
+            if (quantityNeeded > mappers.appointments.quantity(r)) {
+                throw changedElsewhere("resource " + r.getName());
+            }
+            if (mappers.serviceTypes.wouldOverload(st, r, quantityNeeded)) {
+                throw new DomainException(st.getName() + " cannot need " + quantityNeeded + " " + r.getName() + ": "
+                        + "appointments already booked at the same time would need more than the " + r.getQuantity()
+                        + " available. The requirement is unchanged" + (before == 0 ? " (none)." : " (" + before + ")."));
+            }
+            mappers.serviceTypes.defineRequirement(st, r, quantityNeeded);
+            return null;
+        }));
+        st.setRequirement(r, quantityNeeded);
+        return st.getId() + " " + st.getName() + " now needs " + quantityNeeded + " x " + r.getName()
+                + (before == 0 ? " (new requirement)." : " (was " + before + ").");
+    }
+
+    // resources and the requirements of each service (staff and the clinic administrator)
+    public List<Resource> getResources() {
+        requireAdministrative("view resources");
+        return reg.resources().getAll();
+    }
+
+    private void requireClinicAdministrator(String operation) {
+        checkUsable();
+        if (currentUser.role() != Role.CLINIC_ADMINISTRATOR) {
+            throw new DomainException("access denied: only a clinic administrator can " + operation);
+        }
+    }
+
     private void requireAdministrative(String operation) {
         checkUsable();
         if (!currentUser.role().isAdministrative()) {
@@ -1457,6 +2230,10 @@ public class Console {
         currentReferral = null;
         cancelPendingSelection();
         pendingList = List.of();
+        cancelReschedule();
+        noSlotsFound = false;
+        freedSlots.clear();
+        unansweredOffers.clear();
     }
 
 
@@ -1500,6 +2277,10 @@ public class Console {
         currentPending = null;
         pendingList = List.of();
         pendingProposedSlots.clear();
+        currentReschedule = null;
+        rescheduleProposedSlots.clear();
+        rescheduleSlot = null;
+        noSlotsFound = false;
         try {
             Registries fresh = loader.load();
             currentUser = findUser(fresh, username);
@@ -1515,6 +2296,16 @@ public class Console {
         } catch (RuntimeException reloadFailure) {
             failure.addSuppressed(reloadFailure);
             broken = true;
+        }
+    }
+
+    // after a COMMIT whose result shows that another program changed the data: reload the registries
+    // (nothing of this program is lost: its own change is stored)
+    private void reloadAfterCommit() {
+        RuntimeException marker = new PersistenceException("reload after commit");
+        recover(marker);
+        if (broken) {
+            throw marker;
         }
     }
 

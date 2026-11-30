@@ -1,8 +1,5 @@
 package ats.domain;
 
-import java.util.ArrayList;
-import java.util.List;
-
 // all the registries of one running program. They are the identity maps of the database:
 // one Java object per stored row, so the == comparisons of the domain keep working.
 public class Registries {
@@ -18,8 +15,8 @@ public class Registries {
     private final Referrals referrals = new Referrals();
     private final Appointments appointments = new Appointments();
     private final ActivityLog activityLog = new ActivityLog();
-    // stored waiting list entries that currently offer a slot (the rest of the waiting list is Phase 3c)
-    private final List<WaitingListEntry> offers = new ArrayList<>();
+    // every stored waiting list entry, whatever its status (Phase 3c)
+    private final WaitingList waitingList = new WaitingList();
 
     public ClinicLocations locations() { return locations; }
     public MedicalSpecialties specialties() { return specialties; }
@@ -32,5 +29,5 @@ public class Registries {
     public Referrals referrals() { return referrals; }
     public Appointments appointments() { return appointments; }
     public ActivityLog activityLog() { return activityLog; }
-    public List<WaitingListEntry> offers() { return offers; }
+    public WaitingList waitingList() { return waitingList; }
 }

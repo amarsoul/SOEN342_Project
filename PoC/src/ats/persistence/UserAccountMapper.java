@@ -39,6 +39,14 @@ public class UserAccountMapper extends Mapper {
         throw new PersistenceException("inconsistent database: unknown role " + dbRole);
     }
 
+    // the stored role of the account with this username (schema name, e.g. CLINIC_ADMINISTRATOR), or null
+    public String roleOf(String username) {
+        String[] role = {null};
+        query("read the account " + username, "SELECT role FROM user_accounts WHERE username = ? COLLATE NOCASE",
+                r -> role[0] = r.getString(1), username);
+        return role[0];
+    }
+
     public void insert(UserAccount u) {
         Person person = u.getPerson();
         String what = "account " + u.getUsername();

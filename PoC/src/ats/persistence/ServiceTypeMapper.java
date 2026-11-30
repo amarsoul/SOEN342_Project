@@ -37,13 +37,56 @@ public class ServiceTypeMapper extends Mapper {
                 id(st, st.getId()), id(hp, hp.getId()));
     }
 
-    // Requires (association class with quantity_needed). Changing an existing requirement is
-    // defineResourceRequirement (CO36, Phase 3c): before raising it, that operation must re-check
-    // the active bookings that already use the resource (D-09).
+    // Requires (association class with quantity_needed), for a new service type. CO36 uses
+    // defineRequirement, which also changes an existing requirement.
     public void addRequirement(ServiceType st, ResourceRequirement rr) {
         execute("save requirement of " + st.getId() + " for " + rr.getResource().getName(),
                 "INSERT INTO resource_requirements(service_type_id, resource_id, quantity_needed) VALUES (?, ?, ?)",
                 id(st, st.getId()), id(rr.getResource(), rr.getResource().getName()), rr.getQuantityNeeded());
+    }
+
+    // ------------------------------------------------------------- CO36 and the booking re-checks
+
+    // the stored requirements of st: resource id -> quantity needed
+    public Map<Long, Integer> requirementsOf(ServiceType st) {
+        Map<Long, Integer> result = new LinkedHashMap<>();
+        query("read the requirements of " + st.getId(), "SELECT resource_id, quantity_needed FROM resource_requirements "
+                + "WHERE service_type_id = ?", r -> result.put(r.getLong(1), r.getInt(2)), id(st, st.getId()));
+        return result;
+    }
+
+    // CO36: inserts the requirement, or changes the quantity of the existing one
+    public void defineRequirement(ServiceType st, Resource r, int quantityNeeded) {
+        String what = "save the requirement of " + st.getId() + " for " + r.getName();
+        long sid = id(st, st.getId());
+        long rid = id(r, r.getName());
+        if (execute(what, "UPDATE resource_requirements SET quantity_needed = ? WHERE service_type_id = ? AND resource_id = ?",
+                quantityNeeded, sid, rid) == 0) {
+            execute(what, "INSERT INTO resource_requirements(service_type_id, resource_id, quantity_needed) VALUES (?, ?, ?)",
+                    sid, rid, quantityNeeded);
+        }
+    }
+
+    // D-09: true if st needing quantityNeeded of r would overload r for an existing booking. For every
+    // active appointment a allocated r, the quantities of all active appointments allocated r that
+    // overlap a (half-open, a included) are added, with st's appointments counted at quantityNeeded and
+    // the others at their own service's requirement; the sum must not exceed r's stored quantity. Only
+    // REQUESTED, CONFIRMED and ARRIVED appointments count (CO21 rule 4); touching appointments do not overlap.
+    public boolean wouldOverload(ServiceType st, Resource r, int quantityNeeded) {
+        long sid = id(st, st.getId());
+        long rid = id(r, r.getName());
+        return exists("check the bookings that use " + r.getName(),
+                "SELECT 1 FROM appointments a JOIN appointment_resources ar ON ar.appointment_id = a.id AND ar.resource_id = ? "
+                        + "WHERE a.status IN ('REQUESTED', 'CONFIRMED', 'ARRIVED') AND a.appointment_date IS NOT NULL "
+                        + "AND (SELECT COALESCE(SUM(CASE WHEN b.service_type_id = ? THEN ? ELSE COALESCE(rr.quantity_needed, 0) END), 0) "
+                        + "     FROM appointments b "
+                        + "     JOIN appointment_resources br ON br.appointment_id = b.id AND br.resource_id = ? "
+                        + "     LEFT JOIN resource_requirements rr ON rr.service_type_id = b.service_type_id AND rr.resource_id = ? "
+                        + "     WHERE b.status IN ('REQUESTED', 'CONFIRMED', 'ARRIVED') "
+                        + "       AND b.appointment_date = a.appointment_date "
+                        + "       AND b.start_time < a.end_time AND a.start_time < b.end_time) "
+                        + "    > (SELECT quantity FROM resources WHERE id = ?)",
+                rid, sid, quantityNeeded, rid, rid, rid);
     }
 
     public Map<Long, ServiceType> loadAll(Map<Long, MedicalSpecialty> specialties,

@@ -37,6 +37,33 @@ public final class Seeder {
         });
     }
 
+    // Demo set-up for Menu --setup-clinic-admin: a Clinic Administrator account (CO35, CO36 need one, and
+    // no operation creates it). It is a new administrative staff member "Clinic Administrator" with the
+    // next E<n> employee number and an account with role CLINIC_ADMINISTRATOR, in one transaction.
+    // Returns false if that username is already a Clinic Administrator; any other existing account with
+    // the name is refused. Like --user, this is a development convenience, not authentication.
+    public static boolean addClinicAdministrator(Database db, String username) {
+        String name = username == null ? "" : username.trim();
+        if (!name.matches("[A-Za-z0-9._-]{3,30}")) {
+            throw new PersistenceException("a username has 3 to 30 letters, digits, '.', '_' or '-'");
+        }
+        return db.inTransaction(c -> {
+            Mappers m = new Mappers(db);
+            String role = m.users.roleOf(name);
+            if ("CLINIC_ADMINISTRATOR".equals(role)) {
+                return false;
+            }
+            if (role != null) {
+                throw new PersistenceException("the username " + name + " is already used by a " + role + " account");
+            }
+            AdministrativeStaff person = new AdministrativeStaff("E" + String.format("%03d", m.staff.highestEmployeeNumber() + 1),
+                    "Clinic", "Administrator");
+            m.staff.insert(person);
+            m.users.insert(new UserAccount(name, "ClinicAdministrator", person));
+            return true;
+        });
+    }
+
     private void seed() {
         Registries seed = new Registries();
         ClinicLocation main = seed.locations().add("Main Clinic", "1455 De Maisonneuve Blvd W, Montreal", "514-555-0100");

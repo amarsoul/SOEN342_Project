@@ -103,10 +103,11 @@ public final class DataLoader {
         m.diagnoses.loadAll(consultations);
         m.appointments.loadFollowUpLinks(appointments, consultations);
 
-        // 9. allocated resources, open waiting list offers
+        // 9. allocated resources, then the whole waiting list (an Offered entry reserves its slot again)
         m.appointments.loadAllocations(appointments, resources);
-        List<WaitingListEntry> offers = m.waitingList.loadOffers(patients, slots);
-        reg.offers().addAll(offers);
+        Map<Long, WaitingListEntry> entries = m.waitingList.loadAll(patients, users, professionals, specialties,
+                serviceTypes, slots, appointments);
+        entries.values().forEach(reg.waitingList()::register);
 
         // 10. derived state: a slot with an appointment is occupied (a cancelled appointment has no slot)
         for (Appointment a : appointments.values()) {

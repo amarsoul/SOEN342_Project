@@ -19,6 +19,9 @@ Menu options:
 12. Record an external referral (staff)
 13. Confirm or reject a pending appointment request (staff)
 14. View a patient's referrals
+15. Cancel or reschedule an appointment (staff)
+16. Waiting list and telephone offers (staff; a patient account sees only its own requests)
+17. Resources and service requirements (staff view them; the clinic administrator changes them)
 
 The menu shows the options of the current user's role; the controller (`Console`) checks the
 role again for every operation, so a hidden option cannot be used either.
@@ -42,6 +45,7 @@ Options (any order, all optional):
 | `--today YYYY-MM-DD` | fixes the system date, so the sample data is in the future |
 | `--user USERNAME` | works as this existing account. Default: `admin` |
 | `--reset` | deletes the selected database file, after you type `yes`, and starts a new one |
+| `--setup-clinic-admin USERNAME` | demo set-up: adds a Clinic Administrator account (and its staff member) if it does not exist |
 
 Examples:
 
@@ -49,6 +53,7 @@ Examples:
     java -jar target/ats.jar --today 2026-11-30 --db data/ats.db
     java -jar target/ats.jar --today 2026-11-17 --db /tmp/demo.db
     java -jar target/ats.jar --today 2026-11-30 --db data/ats.db --user atremblay
+    java -jar target/ats.jar --today 2026-11-30 --db data/ats.db --setup-clinic-admin cadmin
 
 ### Database file
 - The file and its folder are created automatically the first time.
@@ -82,7 +87,12 @@ The schema stores no password, so **`--user` and option 10 only select an accoun
 development and demo feature, not authentication.** Anyone at the keyboard can pick any account.
 A real log in (passwords, sessions) is outside this PoC.
 
-- A new database has one account, `admin` (Administrative Staff).
+- A new database has one account, `admin` (Administrative Staff). It is never given the Clinic
+  Administrator role silently.
+- **Clinic Administrator (resources):** start once with `--setup-clinic-admin cadmin`. This adds the
+  staff member "Clinic Administrator" and the account `cadmin` (role CLINIC_ADMINISTRATOR), then
+  option 10 `cadmin`. Running it again with the same name changes nothing; a name already used by
+  another role is refused.
 - **Give a professional an account:** as `admin`, import the CSV (option 1) so the professional
   exists, then option 7: enter the professional id (for example `HP1`) and a new username (3 to
   30 letters, digits, `.`, `_` or `-`, for example `atremblay`). The account is linked to the
@@ -97,6 +107,12 @@ A real log in (passwords, sessions) is outside this PoC.
 | Search availability, search patients, view a patient's referrals | yes | yes |
 | Issue a referral (UC3) | no | yes, if they practise at a clinic location |
 | Start, record, complete or view a consultation | no ("access denied", logged) | only for appointments scheduled with them |
+| Cancel or reschedule an appointment, waiting list, telephone offers | yes | no |
+| View resources and requirements | yes | no |
+| Add a resource, define a service requirement | Clinic Administrator only | no |
+
+A patient account (not created by the console) may request a waiting list placement for its own
+patient only, always ROUTINE, and see its own entries.
 
 ## Register patient arrival (option 6, staff)
 Search the patient (name, RAMQ, birth date or phone); the program lists that patient's
@@ -161,8 +177,52 @@ referral rule, resources and waiting list offers are checked as in a booking). O
 request becomes CANCELLED and is kept, with its link to the consultation. If another program decided
 the same request first, yours is refused and nothing changes.
 
+## Cancel or reschedule an appointment (option 15, staff)
+Search the patient, choose one of their requested, confirmed or arrived appointments, then:
+- `C` cancels it (CO29): it becomes CANCELLED and keeps its number, referral, resource rows and
+  history; the slot is released (`time_slot_id` becomes empty) and its capacity is free again. The
+  referral and any consultation are not changed (an appointment with a consultation is refused). The
+  program shows the waiting list patients eligible for the freed slot, ranked URGENT, HIGH, ROUTINE,
+  then oldest request, and offers to call the first one.
+- `R` reschedules a CONFIRMED appointment: give new dates, choose one of the proposed slots (a
+  professional who provides the service and whom the referral covers, free, not offered, enough
+  resources; the appointment's own resource use does not count) and confirm. The same appointment
+  keeps its number; the old slot is freed and shown with its eligible waiting list patients; the
+  resources follow; the move is logged. The referral status is unchanged.
+
+## Waiting list and telephone offers (option 16)
+- **1 Request a placement (CO28):** patient, then a professional, a specialty or a date range (at
+  least one), optionally a service type, a reason and the priority. When a booking (option 5) finds no
+  slot, answer `W` to add the patient instead (CO20); nothing is booked and no number is used.
+- **2 View** the active list (or every entry, closed ones included). Clinical reasons of referrals are
+  never shown here; the entry shows only the reason typed for the placement.
+- **3 Offer by phone a freed slot (CO30):** only a slot freed by a cancellation or a reschedule (option
+  15) in this session, and not booked again since, can be offered; the menu lists them. An ordinary
+  free slot is refused. The eligible entries are listed in ranking order; the first
+  one not yet called for this slot is proposed. The slot is then held for that patient: it is hidden
+  from searches and other bookings, also in another program and after a restart. If the patient
+  accepts, book the slot for them with option 5: the entry becomes SCHEDULED in the same transaction.
+  Answering an offer (booking it, 4 or 5 below) works in any later session, also after a restart.
+- **4 Declined (CO31):** OFFER_DECLINED, the slot is released (no log entry, as in CO31).
+- **5 Not answered (CO32):** WAITING again, logged; this program remembers it for that slot until you
+  switch user, so the next patient can be called.
+- **6 Remove (CO33):** any entry not SCHEDULED or REMOVED; an offer it held is released.
+- **7 Priority (CO34):** only a WAITING entry; the ranking changes at once.
+
+Entries are never deleted; their number is the database id.
+
+## Resources and requirements (option 17)
+- **1 View** the resources and what each service needs (staff and the clinic administrator).
+- **2 Add a resource (CO35, Clinic Administrator):** a unique name (case ignored), ROOM, EQUIPMENT or
+  HUMAN_ROLE, a quantity of at least 1, and a clinic location (none for a human role).
+- **3 Define a requirement (CO36, Clinic Administrator):** service, resource and quantity needed (1 to
+  the resource's quantity). An existing requirement is updated. A change that would make bookings
+  already made at overlapping times need more than the quantity is refused and nothing changes (D-09).
+- From then on searches, bookings, confirmations and reschedules count the resource: a slot is
+  proposed only if enough units are free during its time (back-to-back appointments do not overlap).
+
 ## Tests
-`mvn clean test` runs 204 JUnit 5 tests on the real SQLite driver (no mock database). Every
+`mvn clean test` runs 250 JUnit 5 tests on the real SQLite driver (no mock database). Every
 test uses an in-memory database or a temporary file, never `data/ats.db`.
 
 - `ats.persistence`: schema and triggers, transactions and savepoints, schema installer,
@@ -170,9 +230,11 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
 - `ats.controller`: booking (including the date-range fix and two simultaneous bookings),
   make availability, CSV import/export, restart (identifiers continue after a restart),
   user roles, arrival, consultations, follow-up requests, clinical transactions, referrals (UC3 and
-  external), referral bookings, pending appointment confirmation
+  external), referral bookings, pending appointment confirmation, waiting list placement,
+  cancellation, telephone offers, rescheduling and resource management
 - `ats.ui`: the real program driven by scripted input, with restarts, `--reset`, `--user`, the
-  consultation scenario and the referral and confirmation scenario
+  consultation scenario, the referral and confirmation scenario, and the waiting list, offer,
+  resource and reschedule scenario (`LifecycleConsoleTest`, three runs with restarts)
 
 ## How persistence works
 - **Data Mapper** (`ats.persistence`): one mapper per aggregate does all the SQL. The domain
@@ -209,20 +271,31 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
 - **Pending requests:** confirming updates the REQUESTED row only if it is still REQUESTED (and rechecks
   the slot, resources, offer and referral in the same transaction); rejecting sets it to CANCELLED.
   The `follow_up_of_consultation_id` link is never changed.
+- **Waiting list, cancel, reschedule:** every status change is a conditional `UPDATE` from the
+  status (and slot) this program expects, inside `BEGIN IMMEDIATE`, so a change made meanwhile by
+  another program is refused instead of overwritten, and the data is reloaded. The schema keeps
+  OFFERED with exactly one offered slot and SCHEDULED with exactly one appointment, and a slot can
+  be offered to one entry only.
+- **Resources:** a booking stores one `appointment_resources` row per required resource; capacity
+  counts those rows of requested, confirmed and arrived appointments. A requirement change applies
+  to bookings made after it; existing appointments are not given new allocations.
 - **Activity log:** each successful change adds a log entry in the same transaction. Opening a
   clinical record and every denied attempt are logged too. The table is append-only.
 
 ## Limitations (not in this PoC yet)
-- No real authentication (see Users and roles). No patient accounts in the console, and no menu to
-  create Clinic Administrator accounts.
+- No real authentication (see Users and roles). The console creates no patient accounts; the
+  Clinic Administrator account comes only from the `--setup-clinic-admin` demo option.
 - Not implemented: Request Appointment by a patient (so the pending list holds the follow-up
-  requests), cancel, reschedule and no-show of confirmed appointments, setting a referral to COMPLETED
-  or CANCELLED, the waiting-list menus and telephone offers, resource menus, View Activity Log, the iCal
-  export. Prescriptions, payments and invoices are
-  excluded from Iteration III. Rows of tables not used yet (for example waiting-list entries) are
-  kept untouched.
-- Resource requirements are not editable; when a menu to raise a requirement is added it must
-  check the existing bookings (D-09).
+  requests), no-show, setting a referral to COMPLETED or CANCELLED, View Activity Log, the iCal
+  export. Prescriptions, payments and invoices are excluded from Iteration III.
+- Updating or retiring a resource is not implemented: the schema has no retired status and the
+  contracts define no such operation. A resource used by appointments or requirements is never
+  deleted. A later version could add a `retired` column (excluded from new requirements and
+  searches) and an update that checks the existing bookings like D-09.
+- A new requirement is not applied to appointments booked before it (they keep their allocations).
+- The slots freed by a cancellation or a reschedule and the "did not answer" calls are remembered per
+  program session (until a user switch or exit); the schema has no column for them. After a restart a
+  freed slot whose offer was declined or not answered can still be booked, but not offered again.
 - Two programs on the same database: each sees the other's changes only after a restart, but
   a booking is always checked against the database before it is saved.
 
