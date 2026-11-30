@@ -1,0 +1,288 @@
+@startuml System-data-model
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontStyle bold
+skinparam ArrowFontSize 11
+skinparam nodesep 50
+skinparam ranksep 60
+skinparam linetype polyline
+title Appointment Tracking System - System Data Model (SQLite) - Iteration III
+
+' ---------- people and accounts ----------
+class patients <<table>> {
+  PK id : INTEGER
+  --
+  patient_code : TEXT UNIQUE NOT NULL
+  first_name : TEXT NOT NULL
+  last_name : TEXT NOT NULL
+  phone : TEXT
+  date_of_birth : TEXT
+  address : TEXT
+  insurance_number : TEXT UNIQUE
+}
+class healthcare_professionals <<table>> {
+  PK id : INTEGER
+  --
+  professional_code : TEXT UNIQUE NOT NULL
+  licence_number : TEXT UNIQUE
+  first_name : TEXT NOT NULL
+  last_name : TEXT NOT NULL
+  phone : TEXT
+  profession : TEXT NOT NULL
+  is_external : INTEGER NOT NULL
+  practice_address : TEXT
+}
+class administrative_staff <<table>> {
+  PK id : INTEGER
+  --
+  employee_id : TEXT UNIQUE NOT NULL
+  first_name : TEXT NOT NULL
+  last_name : TEXT NOT NULL
+  phone : TEXT
+}
+class user_accounts <<table>> {
+  PK id : INTEGER
+  --
+  username : TEXT UNIQUE NOT NULL
+  role : TEXT NOT NULL
+  FK patient_id : INTEGER UNIQUE
+  FK professional_id : INTEGER UNIQUE
+  FK staff_id : INTEGER UNIQUE
+}
+
+' ---------- clinic set-up ----------
+class clinic_locations <<table>> {
+  PK id : INTEGER
+  --
+  name : TEXT UNIQUE NOT NULL
+  address : TEXT
+  phone : TEXT
+}
+class medical_specialties <<table>> {
+  PK id : INTEGER
+  --
+  code : TEXT UNIQUE
+  name : TEXT UNIQUE NOT NULL
+}
+class service_types <<table>> {
+  PK id : INTEGER
+  --
+  service_code : TEXT UNIQUE NOT NULL
+  name : TEXT NOT NULL
+  duration_minutes : INTEGER NOT NULL
+  requires_referral : INTEGER NOT NULL
+  FK specialty_id : INTEGER
+}
+class resources <<table>> {
+  PK id : INTEGER
+  --
+  name : TEXT UNIQUE NOT NULL
+  type : TEXT NOT NULL
+  quantity : INTEGER NOT NULL
+  FK location_id : INTEGER
+}
+
+' ---------- association tables ----------
+class professional_specialties <<table>> {
+  PK,FK professional_id : INTEGER
+  PK,FK specialty_id : INTEGER
+  --
+  position : INTEGER NOT NULL
+}
+class professional_locations <<table>> {
+  PK,FK professional_id : INTEGER
+  PK,FK location_id : INTEGER
+}
+class service_providers <<table>> {
+  PK,FK service_type_id : INTEGER
+  PK,FK professional_id : INTEGER
+}
+class resource_requirements <<table>> {
+  PK,FK service_type_id : INTEGER
+  PK,FK resource_id : INTEGER
+  --
+  quantity_needed : INTEGER NOT NULL
+}
+class appointment_resources <<table>> {
+  PK,FK appointment_id : INTEGER
+  PK,FK resource_id : INTEGER
+}
+class availability_days <<table>> {
+  PK,FK availability_id : INTEGER
+  PK day_of_week : INTEGER
+}
+
+' ---------- scheduling ----------
+class availabilities <<table>> {
+  PK id : INTEGER
+  --
+  FK professional_id : INTEGER NOT NULL
+  FK location_id : INTEGER NOT NULL
+  from_date : TEXT NOT NULL
+  to_date : TEXT NOT NULL
+  repetition : TEXT NOT NULL
+  day_of_month : INTEGER
+  start_time : TEXT NOT NULL
+  end_time : TEXT NOT NULL
+  slot_duration_minutes : INTEGER NOT NULL
+}
+class time_slots <<table>> {
+  PK id : INTEGER
+  --
+  slot_code : TEXT UNIQUE NOT NULL
+  FK professional_id : INTEGER NOT NULL
+  FK location_id : INTEGER NOT NULL
+  FK availability_id : INTEGER
+  slot_date : TEXT NOT NULL
+  start_time : TEXT NOT NULL
+  end_time : TEXT NOT NULL
+}
+class referrals <<table>> {
+  PK id : INTEGER
+  --
+  referral_number : TEXT UNIQUE NOT NULL
+  FK patient_id : INTEGER NOT NULL
+  FK issued_by_professional_id : INTEGER NOT NULL
+  FK recorded_by_user_id : INTEGER
+  FK requested_specialty_id : INTEGER
+  FK requested_professional_id : INTEGER
+  clinical_reason : TEXT NOT NULL
+  priority : TEXT NOT NULL
+  status : TEXT NOT NULL
+  date_issued : TEXT NOT NULL
+}
+class appointments <<table>> {
+  PK id : INTEGER
+  --
+  appointment_number : TEXT UNIQUE
+  status : TEXT NOT NULL
+  FK patient_id : INTEGER NOT NULL
+  FK booked_by_user_id : INTEGER NOT NULL
+  FK service_type_id : INTEGER NOT NULL
+  FK professional_id : INTEGER
+  FK time_slot_id : INTEGER UNIQUE
+  FK referral_id : INTEGER
+  FK follow_up_of_consultation_id : INTEGER
+  preferred_time_frame : TEXT
+  appointment_date : TEXT
+  start_time : TEXT
+  end_time : TEXT
+  arrival_time : TEXT
+  additional_notes : TEXT
+}
+class waiting_list_entries <<table>> {
+  PK id : INTEGER
+  --
+  FK patient_id : INTEGER NOT NULL
+  FK added_by_user_id : INTEGER NOT NULL
+  FK requested_professional_id : INTEGER
+  FK requested_specialty_id : INTEGER
+  FK requested_service_type_id : INTEGER
+  from_date : TEXT
+  to_date : TEXT
+  reason : TEXT NOT NULL
+  priority : TEXT NOT NULL
+  status : TEXT NOT NULL
+  date_requested : TEXT NOT NULL
+  FK offered_slot_id : INTEGER UNIQUE
+  FK resulting_appointment_id : INTEGER UNIQUE
+}
+
+' ---------- clinical (UC2) ----------
+class clinical_records <<table>> {
+  PK id : INTEGER
+  --
+  record_number : TEXT UNIQUE NOT NULL
+  FK patient_id : INTEGER UNIQUE NOT NULL
+  date_opened : TEXT NOT NULL
+}
+class consultations <<table>> {
+  PK id : INTEGER
+  --
+  FK appointment_id : INTEGER UNIQUE NOT NULL
+  FK clinical_record_id : INTEGER NOT NULL
+  consultation_date : TEXT NOT NULL
+  start_time : TEXT NOT NULL
+  end_time : TEXT
+  observations : TEXT
+  treatment_recommendations : TEXT
+  follow_up_requirements : TEXT
+}
+class diagnoses <<table>> {
+  PK id : INTEGER
+  --
+  FK consultation_id : INTEGER NOT NULL
+  code : TEXT NOT NULL
+  description : TEXT NOT NULL
+}
+
+' ---------- audit ----------
+class activity_log_entries <<table>> {
+  PK id : INTEGER
+  --
+  logged_at : TEXT NOT NULL
+  action : TEXT NOT NULL
+  record_type : TEXT NOT NULL
+  FK performed_by_user_id : INTEGER NOT NULL
+  FK patient_id : INTEGER
+}
+
+' ---------- foreign keys ----------
+user_accounts "0..1" --> "0..1" patients : patient_id
+user_accounts "0..1" --> "0..1" healthcare_professionals : professional_id
+user_accounts "0..1" --> "0..1" administrative_staff : staff_id
+
+professional_specialties "*" --> "1" healthcare_professionals
+professional_specialties "*" --> "1" medical_specialties
+professional_locations "*" --> "1" healthcare_professionals
+professional_locations "*" --> "1" clinic_locations
+service_providers "*" --> "1" service_types
+service_providers "*" --> "1" healthcare_professionals
+service_types "*" --> "0..1" medical_specialties : specialty_id
+resources "*" --> "0..1" clinic_locations : location_id
+resource_requirements "*" --> "1" service_types
+resource_requirements "*" --> "1" resources
+
+availabilities "*" --> "1" healthcare_professionals : professional_id
+availabilities "*" --> "1" clinic_locations : location_id
+availability_days "*" --> "1" availabilities
+time_slots "*" --> "1" healthcare_professionals : professional_id
+time_slots "*" --> "1" clinic_locations : location_id
+time_slots "*" --> "0..1" availabilities : availability_id
+
+referrals "*" --> "1" patients : patient_id
+referrals "*" --> "1" healthcare_professionals : issued_by_professional_id
+referrals "*" --> "0..1" user_accounts : recorded_by_user_id
+referrals "*" --> "0..1" medical_specialties : requested_specialty_id
+referrals "*" --> "0..1" healthcare_professionals : requested_professional_id
+
+appointments "*" --> "1" patients : patient_id
+appointments "*" --> "1" user_accounts : booked_by_user_id
+appointments "*" --> "1" service_types : service_type_id
+appointments "*" --> "0..1" healthcare_professionals : professional_id
+appointments "0..1" --> "0..1" time_slots : time_slot_id
+appointments "*" --> "0..1" referrals : referral_id
+appointments "*" --> "0..1" consultations : follow_up_of_consultation_id
+appointment_resources "*" --> "1" appointments
+appointment_resources "*" --> "1" resources
+
+waiting_list_entries "*" --> "1" patients : patient_id
+waiting_list_entries "*" --> "1" user_accounts : added_by_user_id
+waiting_list_entries "*" --> "0..1" healthcare_professionals : requested_professional_id
+waiting_list_entries "*" --> "0..1" medical_specialties : requested_specialty_id
+waiting_list_entries "*" --> "0..1" service_types : requested_service_type_id
+waiting_list_entries "0..1" --> "0..1" time_slots : offered_slot_id
+waiting_list_entries "0..1" --> "0..1" appointments : resulting_appointment_id
+
+clinical_records "0..1" --> "1" patients : patient_id
+consultations "0..1" --> "1" appointments : appointment_id
+consultations "*" --> "1" clinical_records : clinical_record_id
+diagnoses "*" --> "1" consultations : consultation_id
+
+activity_log_entries "*" --> "1" user_accounts : performed_by_user_id
+activity_log_entries "*" --> "0..1" patients : patient_id
+@enduml
