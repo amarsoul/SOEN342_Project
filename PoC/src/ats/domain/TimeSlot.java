@@ -6,15 +6,8 @@ import java.time.LocalTime;
 
 // this is timeslot of the domian model (date, startTime, endTime, isAvailable)
 // avilable during one professional, located at clinic, genrated by availabilty
-public class TimeSlot {
-    
-private static int counter = 0;
-
-
-// genrate the next tech id for the poc (S0001, S0002 etc)
-public static String nextId() { 
-return String.format("S%04d", ++counter); 
-}
+public class TimeSlot extends DomainObject {
+// the slot ids (S0001, S0002 etc) are given by the TimeSlots registry, not by a static counter
 
 
 private final String id;

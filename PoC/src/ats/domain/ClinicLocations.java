@@ -22,6 +22,16 @@ public class ClinicLocations {
 
 
 
+    // add a location that exists already (loaded, or new and saved), name must be unique
+    public void register(ClinicLocation cl) {
+        if (find(cl.getName()) != null) {
+            throw new DomainException("location already exists: " + cl.getName());
+        }
+        locations.add(cl);
+    }
+
+
+
     // find a location by name, or null
     public ClinicLocation find(String name) {
         for (ClinicLocation cl : locations){

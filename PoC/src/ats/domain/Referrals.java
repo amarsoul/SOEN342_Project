@@ -21,6 +21,13 @@ public class Referrals {
         return r;
     }
 
+    // add a stored referral (loaded from the database) and link it to its patient; no new number is used
+    public void register(Referral r) {
+        referrals.add(r);
+        r.getPatient().addReferral(r);
+        counter = Math.max(counter, Codes.number(r.getReferralNumber(), "R"));
+    }
+
    // get all the referrals
     public List<Referral> getAll() {
         return referrals;

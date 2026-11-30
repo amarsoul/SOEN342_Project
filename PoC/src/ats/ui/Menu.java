@@ -1,6 +1,14 @@
 package ats.ui;
 import ats.controller.Console;
 import ats.domain.*;
+import ats.persistence.Database;
+import ats.persistence.PersistenceException;
+import ats.persistence.Seeder;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -12,39 +20,114 @@ import java.util.Set;
 // this is the console menu, it reads user input and call the controller
 public class Menu {
 
+    // default database file, relative to the folder the program is started from (PoC/)
+    public static final Path DEFAULT_DATABASE = Path.of("data", "ats.db");
+    // until log in exists (Phase 3a, D-08) the console works as the seeded staff account
+    private static final String USER = "admin";
+
     private final Console console;
-    private final Scanner in = new Scanner(System.in);
+    private final Scanner in;
 
     public Menu(Console console){
+        this(console, new Scanner(System.in));
+    }
+
+    public Menu(Console console, Scanner in){
         this.console = console;
+        this.in = in;
     }
 
 
     public static void main(String[] args) {
-        // --today YYYY-MM-DD to set system date
-        if (args.length == 2 && args[0].equals("--today")) {
-            SystemDate.setToday(LocalDate.parse(args[1]));
+        int status = launch(args);
+        if (status != 0) {
+            System.exit(status);
+        }
+    }
+
+    // start-up (ARCHITECTURE-PROPOSAL.md section 6): options, date, database, schema, seed, load, menu.
+    // returns the exit status (0 = normal exit)
+    public static int launch(String[] args) {
+        Path dbFile = DEFAULT_DATABASE;
+        boolean reset = false;
+        try {
+            for (int i = 0; i < args.length; i++) {
+                switch (args[i]) {
+                    case "--today" -> SystemDate.setToday(LocalDate.parse(value(args, ++i, "--today")));
+                    case "--db" -> dbFile = Path.of(value(args, ++i, "--db"));
+                    case "--reset" -> reset = true;
+                    default -> throw new IllegalArgumentException("unknown option " + args[i]);
+                }
+            }
+        } catch (RuntimeException e) {
+            System.out.println("Error: " + e.getMessage());
+            System.out.println("Usage: java -jar target/ats.jar [--today YYYY-MM-DD] [--db FILE] [--reset]");
+            return 2;
         }
 
-        Patients patients = new Patients();
-        ServiceTypes serviceTypes = new ServiceTypes();
-        MedicalSpecialties specialties = new MedicalSpecialties();
-        ClinicLocations locations = new ClinicLocations();
+        Scanner in = new Scanner(System.in);
+        if (reset && !resetDatabase(dbFile, in)) {
+            return 1;
+        }
 
-        // clinic, services and patients, availabilty comes from csv import
-        locations.add("Main Clinic", "1455 De Maisonneuve Blvd W, Montreal", "514-555-0100");
-        serviceTypes.add("Family medicine consultation", 30, false, specialties.findOrCreate("Family Medicine"));
-        serviceTypes.add("Cardiology consultation", 60, true, specialties.findOrCreate("Cardiology"));
-        serviceTypes.add("Primary care assessment", 30, false, specialties.findOrCreate("Primary Care"));
-        patients.add("Emilie", "Lavoie", "514-555-0101", LocalDate.of(1999, 1, 1), "LAVE99010101");
-        patients.add("Olivier", "Cote", "514-555-0102", LocalDate.of(1985, 6, 15), "COTO85061502");
-        patients.add("Thomas", "Girard", "514-555-0104", LocalDate.of(1992, 8, 24), "GIRT92082403");
+        try (Database db = Database.openFile(dbFile)) {
+            if (Seeder.initialize(db) == Seeder.Outcome.NEW_DATABASE_SEEDED) {
+                System.out.println("New database " + dbFile + " created with the starting data.");
+            } else {
+                System.out.println("Database " + dbFile + " loaded.");
+            }
+            Console console = Console.open(db, USER);
+            new Menu(console, in).run();
+            return 0;
+        } catch (PersistenceException e) {
+            System.out.println("Error: cannot use the database " + dbFile + ": " + e.getMessage());
+            return 1;
+        }
+    }
 
-        UserAccount u = new UserAccount("admin", "AdministrativeStaff", new AdministrativeStaff("E001", "Admin", "Staff"));
-        Console console = new Console(u, patients, new Appointments(), serviceTypes, new TimeSlots(),
-                new HealthcareProfessionals(), specialties, locations, new ActivityLog());
+    private static String value(String[] args, int i, String option) {
+        if (i >= args.length) {
+            throw new IllegalArgumentException(option + " needs a value");
+        }
+        return args[i];
+    }
 
-        new Menu(console).run();
+    // --reset: deletes the selected database file (and its SQLite journal files) after the user types
+    // yes. Only a SQLite file is deleted; a folder or any other file is refused.
+    static boolean resetDatabase(Path dbFile, Scanner in) {
+        if (!Files.exists(dbFile)) {
+            System.out.println("Reset: " + dbFile + " does not exist yet, a new database will be created.");
+            return true;
+        }
+        if (!Files.isRegularFile(dbFile) || !isSqliteFile(dbFile)) {
+            System.out.println("Reset refused: " + dbFile + " is not a SQLite database file. Nothing was deleted.");
+            return false;
+        }
+        System.out.print("Reset: delete " + dbFile.toAbsolutePath() + " and ALL its data? Type yes to confirm: ");
+        if (!in.hasNextLine() || !in.nextLine().trim().equalsIgnoreCase("yes")) {
+            System.out.println("Reset cancelled. Nothing was deleted.");
+            return false;
+        }
+        try {
+            for (String suffix : new String[]{"", "-journal", "-wal", "-shm"}) {
+                Files.deleteIfExists(Path.of(dbFile + suffix));
+            }
+        } catch (IOException e) {
+            System.out.println("Reset failed: " + e.getMessage());
+            return false;
+        }
+        System.out.println("Deleted " + dbFile + ".");
+        return true;
+    }
+
+    private static boolean isSqliteFile(Path file) {
+        try (InputStream s = Files.newInputStream(file)) {
+            // only a file that starts with the full 16-byte SQLite header passes; an empty file does not
+            byte[] header = s.readNBytes(16);
+            return header.length == 16 && new String(header, StandardCharsets.US_ASCII).equals("SQLite format 3\0");
+        } catch (IOException e) {
+            return false;
+        }
     }
 
 
@@ -63,7 +146,13 @@ public class Menu {
             System.out.println("5. Book an appointment");
             System.out.println("0. Exit");
 
-            String choice = ask("Choice");
+            String choice;
+            try {
+                choice = ask("Choice");
+            } catch (EndOfInput e) {
+                System.out.println();
+                break;
+            }
 
             try {
                 switch (choice) {
@@ -88,8 +177,12 @@ public class Menu {
                     default:
                         System.out.println("Invalid choice");
                 }
-            } catch (DomainException e) {
+            } catch (DomainException | PersistenceException e) {
                 System.out.println("Error: " + e.getMessage());
+            } catch (EndOfInput e) {
+                // input closed (end of a script or Ctrl+D): leave like option 0, nothing unfinished is saved
+                System.out.println();
+                running = false;
             } catch (RuntimeException e) {
                 System.out.println("Error: invalid input");
             }
@@ -181,10 +274,7 @@ public class Menu {
             int duration = Integer.parseInt(ask("Slot duration in minutes"));
 
             Console.Preview preview = console.specifyAvailability(location, from, to, repetition, days, dayOfMonth, start, end, duration);
-            System.out.println("Preview: " + preview.periods().size() + " slots will be generated.");
-            if (!preview.overlapping().isEmpty()) {
-                System.out.println(preview.overlapping().size() + " slots overlap existing ones and will be skipped.");
-            }
+            printPreview(preview);
 
             if (ask("Confirm (y/n)").equalsIgnoreCase("y")) {
                 int created = console.confirmAvailability();
@@ -197,6 +287,24 @@ public class Menu {
             console.cancelAvailability();
             throw e;
         }
+    }
+
+
+
+    // CO23: every proposed slot (date, start, end) and the overlapping ones, before the user confirms
+    private void printPreview(Console.Preview preview) {
+        System.out.println("Preview: " + preview.periods().size() + " slots will be generated.");
+        for (SlotPeriod p : preview.periods()) {
+            System.out.println("  " + p.date() + " " + p.start() + "-" + p.end()
+                    + (preview.overlapping().contains(p) ? "  (overlaps an existing slot, skipped)" : ""));
+        }
+        if (!preview.overlapping().isEmpty()) {
+            System.out.println(preview.overlapping().size() + " slots overlap existing ones and will be skipped:");
+            for (SlotPeriod p : preview.overlapping()) {
+                System.out.println("  " + p.date() + " " + p.start() + "-" + p.end());
+            }
+        }
+        System.out.println((preview.periods().size() - preview.overlapping().size()) + " new time slots will be created.");
     }
 
 
@@ -257,9 +365,19 @@ public class Menu {
     }
 
 
+    // the input ended (before, nextLine() threw and the menu loop printed "invalid input" forever)
+    private static final class EndOfInput extends RuntimeException {
+        EndOfInput() {
+            super("end of input");
+        }
+    }
+
     // read one line from user
     private String ask(String prompt) {
         System.out.print(prompt + ": ");
+        if (!in.hasNextLine()) {
+            throw new EndOfInput();
+        }
         return in.nextLine().trim();
     }
 

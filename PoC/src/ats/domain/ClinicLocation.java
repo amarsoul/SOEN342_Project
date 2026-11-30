@@ -2,7 +2,7 @@ package ats.domain;
 
 // this is for the clinic location of the domainn model
 
-public class ClinicLocation {
+public class ClinicLocation extends DomainObject {
     private final String name;
     private final String address;
     private final String phone;

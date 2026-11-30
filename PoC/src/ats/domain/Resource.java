@@ -4,17 +4,38 @@ import java.util.ArrayList;
 import java.util.List;
 
 // this is the resource of the domain model , it is allocated to appointments
-public class Resource {
+public class Resource extends DomainObject {
     
 private final String name;
 private final int quantity;
+private final ResourceType type;           // null for a resource made with the Iteration II constructor
+private final ClinicLocation location;     // Located-at 0..1
 private final List<Appointment> allocated = new ArrayList<>();
 
 
 
 public Resource(String name, int quantity) {
+this(name, null, quantity, null);
+}
+
+// a resource with its type and location, as the database stores it (quantity = pool size)
+public Resource(String name, ResourceType type, int quantity, ClinicLocation location) {
 this.name = name;
+this.type = type;
 this.quantity = quantity;
+this.location = location;
+}
+
+public ResourceType getType() {
+return type;
+}
+
+public ClinicLocation getLocation() {
+return location;
+}
+
+public List<Appointment> getAllocated() {
+return allocated;
 }
 
 

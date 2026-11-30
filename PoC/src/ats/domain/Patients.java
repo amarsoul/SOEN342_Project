@@ -11,6 +11,17 @@ private int counter = 0;
 
 
 
+// add a patient that already has its id (loaded from the database); no new id is used
+public void register(Patient p) {
+if (find(p.getPatientId()) != null) {
+throw new DomainException("duplicate patient id " + p.getPatientId());
+}
+patients.add(p);
+counter = Math.max(counter, Codes.number(p.getPatientId(), "PT"));
+}
+
+
+
 public Patient add(String first, String last, String phone, LocalDate dob, String insuranceNumber) {
     
 String ins = insuranceNumber;

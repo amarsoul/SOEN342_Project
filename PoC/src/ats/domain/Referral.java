@@ -3,7 +3,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 //referral class for the domain model, it concerns a Patient and request a medical specialty or professional to see the patient, it has a status and a date of creation
-public class Referral {
+public class Referral extends DomainObject {
 
     private final String referralNumber;
     private final LocalDate dateIssued;
@@ -13,6 +13,12 @@ public class Referral {
     private final MedicalSpecialty requestedSpecialty; 
     private final HealthcareProfessional requestedProfessional;
     private final List<Appointment> appointments = new ArrayList<>();
+    // Issued-by (OCL rule 2), Recorded-by (external referrals) and priority, needed to store a referral.
+    // They stay null for a referral made with the Iteration II constructor; such a referral cannot be saved.
+    private HealthcareProfessional issuedBy;
+    private UserAccount recordedBy;
+    private Priority priority;
+
 public Referral(String referralNumber, LocalDate dateIssued, String clinicalReason, Patient patient, MedicalSpecialty requestedSpecialty, HealthcareProfessional requestedProfessional) {
         this.referralNumber = referralNumber;
         this.dateIssued = dateIssued;
@@ -20,6 +26,43 @@ public Referral(String referralNumber, LocalDate dateIssued, String clinicalReas
         this.patient = patient;
         this.requestedSpecialty = requestedSpecialty;
         this.requestedProfessional = requestedProfessional;
+    }
+
+    // a complete referral, with its referring professional and priority (UC3 will create these in Phase 3b)
+    public Referral(String referralNumber, LocalDate dateIssued, String clinicalReason, Patient patient,
+                    MedicalSpecialty requestedSpecialty, HealthcareProfessional requestedProfessional,
+                    HealthcareProfessional issuedBy, UserAccount recordedBy, Priority priority) {
+        this(referralNumber, dateIssued, clinicalReason, patient, requestedSpecialty, requestedProfessional);
+        this.issuedBy = issuedBy;
+        this.recordedBy = recordedBy;
+        this.priority = priority;
+    }
+
+    // reconstitution of a stored referral: keeps its number and status, consumes no counter
+    public static Referral restore(String referralNumber, LocalDate dateIssued, String clinicalReason, Patient patient,
+                                   MedicalSpecialty requestedSpecialty, HealthcareProfessional requestedProfessional,
+                                   HealthcareProfessional issuedBy, UserAccount recordedBy, Priority priority,
+                                   ReferralStatus status) {
+        Referral r = new Referral(referralNumber, dateIssued, clinicalReason, patient, requestedSpecialty,
+                requestedProfessional, issuedBy, recordedBy, priority);
+        r.status = status;
+        return r;
+    }
+
+    public HealthcareProfessional getIssuedBy() {
+        return issuedBy;
+    }
+
+    public UserAccount getRecordedBy() {
+        return recordedBy;
+    }
+
+    public Priority getPriority() {
+        return priority;
+    }
+
+    public List<Appointment> getAppointments() {
+        return appointments;
     }
 
     public String getReferralNumber() {

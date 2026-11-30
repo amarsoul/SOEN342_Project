@@ -1,7 +1,7 @@
 package ats.domain;
 
 // this is the user account of the domain model, it is the user u in the contracts
-public class UserAccount {
+public class UserAccount extends DomainObject {
     
 private final String username;
 private final String role;

@@ -25,6 +25,15 @@ serviceTypes.add(st);
 return st;
 }
 
+// add a service type that already has its id (loaded); no new id is used
+public void register(ServiceType st) {
+if (find(st.getId()) != null) {
+throw new DomainException("duplicate service type id " + st.getId());
+}
+serviceTypes.add(st);
+counter = Math.max(counter, Codes.number(st.getId(), "ST"));
+}
+
 // return the service type with this id, or null
 public ServiceType find(String serviceTypeId) {
 

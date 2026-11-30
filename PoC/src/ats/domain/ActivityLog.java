@@ -16,8 +16,17 @@ public class ActivityLog {
 
     // record an action done by u, with date and time
     public void record(UserAccount u, String action, String recordType, Patient p) {
+        add(newEntry(u, action, recordType, p));
+    }
+
+    // an entry for an action done now by u; it is added with add() once it is saved
+    public ActivityLogEntry newEntry(UserAccount u, String action, String recordType, Patient p) {
         LocalDateTime now = SystemDate.today().atTime(LocalTime.now().withNano(0));
-        entries.add(new ActivityLogEntry(now, action, recordType, u, p));
+        return new ActivityLogEntry(now, action, recordType, u, p);
+    }
+
+    public void add(ActivityLogEntry entry) {
+        entries.add(entry);
     }
 
 

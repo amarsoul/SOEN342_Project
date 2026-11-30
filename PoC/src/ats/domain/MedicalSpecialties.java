@@ -22,6 +22,21 @@ public class MedicalSpecialties {
 
 
 
+    // add a specialty that exists already (loaded, or new and saved), name must be unique
+    public void register(MedicalSpecialty ms) {
+        if (find(ms.getName()) != null) {
+            throw new DomainException("specialty already exists: " + ms.getName());
+        }
+        specialties.add(ms);
+    }
+
+
+    public java.util.List<MedicalSpecialty> getAll() {
+        return specialties;
+    }
+
+
+
     // return the specialty, or create it if it does not exist
     public MedicalSpecialty findOrCreate(String name) {
         MedicalSpecialty ms = find(name);

@@ -6,11 +6,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 // appointement for the domian model. represent a bookin from request to confirm
-public class Appointment {
+public class Appointment extends DomainObject {
     
 private String appointmentNumber;
 private LocalDate date;
 private LocalTime startTime;
+private LocalTime endTime;
 private AppointmentStatus status;
 private String preferredTimeFrame;
 
@@ -31,6 +32,26 @@ this.bookedBy = bookedBy;
 this.status = AppointmentStatus.REQUESTED;
 }
 
+// reconstitution of a stored appointment: no slot hold, no resource allocation, no referral or
+// waiting list change and no new number. The loader rebuilds the derived links (occupied slot,
+// allocated resources, referral appointments) afterwards.
+public static Appointment restore(String appointmentNumber, AppointmentStatus status, Patient patient,
+UserAccount bookedBy, ServiceType serviceType, HealthcareProfessional professional, TimeSlot timeSlot,
+Referral referral, LocalDate date, LocalTime startTime, LocalTime endTime, String preferredTimeFrame) {
+Appointment a = new Appointment(patient, bookedBy);
+a.appointmentNumber = appointmentNumber;
+a.status = status;
+a.serviceType = serviceType;
+a.professional = professional;
+a.timeSlot = timeSlot;
+a.referral = referral;
+a.date = date;
+a.startTime = startTime;
+a.endTime = endTime;
+a.preferredTimeFrame = preferredTimeFrame;
+return a;
+}
+
 
 public String getAppointmentNumber() { 
 return appointmentNumber; 
@@ -44,6 +65,12 @@ return date;
 
 public LocalTime getStartTime() { 
 return startTime; 
+}
+
+
+// copied from the slot like the start time (D-05, OCL rule 1)
+public LocalTime getEndTime() { 
+return endTime; 
 }
 
 
@@ -195,6 +222,7 @@ this.timeSlot = ts;
 this.professional = hp;
 this.date = ts.getDate();
 this.startTime = ts.getStartTime();
+this.endTime = ts.getEndTime();
 this.referral = r;
 
 if (r != null) {
@@ -243,6 +271,7 @@ professional = null;
 referral = null;
 date = null;
 startTime = null;
+endTime = null;
 resources.clear();
 }
 

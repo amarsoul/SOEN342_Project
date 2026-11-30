@@ -26,9 +26,22 @@ private final List<Availability> availabilities = new ArrayList<>();
 
 // construtor for the profesional
 public HealthcareProfessional(String id, String firstName, String lastName, String profession) {
-super(firstName, lastName, null);
+this(id, firstName, lastName, null, profession);
+}
+
+private HealthcareProfessional(String id, String firstName, String lastName, String phone, String profession) {
+super(firstName, lastName, phone);
 this.id = id;
 this.profession = profession;
+}
+
+// reconstitution of a stored professional: keeps its code, consumes no counter.
+// specialties, locations, slots and availabilities are added afterwards by the loader
+public static HealthcareProfessional restore(String id, String firstName, String lastName, String phone,
+String profession, String licenceNumber) {
+HealthcareProfessional hp = new HealthcareProfessional(id, firstName, lastName, phone, profession);
+hp.licenceNumber = licenceNumber;
+return hp;
 }
 
 
@@ -142,18 +155,6 @@ result.add(ts);
 }
 
 return result;
-}
-
-
-
-// creator of a timeslot imported from csv
-public TimeSlot createTimeSlot(SlotPeriod period, ClinicLocation cl) {
-    
-TimeSlot ts = new TimeSlot(TimeSlot.nextId(), period.date(), period.start(), period.end(), this, cl, null);
-
-addTimeSlot(ts);
-
-return ts;
 }
 
 

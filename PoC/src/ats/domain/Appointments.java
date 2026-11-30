@@ -21,6 +21,21 @@ return a;
 
 
 
+// add a stored appointment (loaded from the database); no new number is used
+public void register(Appointment a) {
+appointments.add(a);
+counter = Math.max(counter, Codes.number(a.getAppointmentNumber(), "A"));
+}
+
+
+
+// the number the next confirmed appointment will get, without using it
+public String peekNextAppointmentNumber() {
+return String.format("A%05d", counter + 1);
+}
+
+
+
 // get the next unique appointment number
 public String nextAppointmentNumber() {
 counter++;
@@ -32,6 +47,12 @@ return String.format("A%05d", counter);
 // delete the unfinished booking
 public void remove(Appointment a) {
 appointments.remove(a);
+}
+
+
+
+public List<Appointment> getAll() {
+return appointments;
 }
 
 

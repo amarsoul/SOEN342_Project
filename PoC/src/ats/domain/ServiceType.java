@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 // This is the service type for the domain model
 
-public class ServiceType {
+public class ServiceType extends DomainObject {
     private final String id;
     private final String name;
     private final int durationMinutes;

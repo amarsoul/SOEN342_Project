@@ -1,6 +1,6 @@
 package ats.domain;
 // we start with the abstract person of the domain model
-public abstract class  Person{
+public abstract class  Person extends DomainObject {
 private final String firstName;
 private final String lastName;
 private final String phone;

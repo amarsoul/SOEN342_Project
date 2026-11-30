@@ -1,0 +1,103 @@
+package ats.persistence;
+
+import ats.domain.Appointment;
+import ats.domain.AppointmentStatus;
+import ats.domain.HealthcareProfessional;
+import ats.domain.Patient;
+import ats.domain.Referral;
+import ats.domain.Resource;
+import ats.domain.ServiceType;
+import ats.domain.TimeSlot;
+import ats.domain.UserAccount;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+// appointments (+ appointment_resources) <-> Appointment.
+// Consultations (follow_up_of_consultation_id), arrival time and additional notes are Phase 3a: they
+// are not in Java yet, are left NULL for new rows and are never overwritten.
+public class AppointmentMapper extends Mapper {
+
+    public AppointmentMapper(Database db) {
+        super(db);
+    }
+
+    // CO5: the appointment and the resources allocated to it. UNIQUE(time_slot_id) is the final
+    // guard against a double booking.
+    public void insert(Appointment a) {
+        String what = "appointment " + (a.getAppointmentNumber() == null ? "(requested)" : a.getAppointmentNumber());
+        long id = insert(what,
+                "INSERT INTO appointments(appointment_number, status, patient_id, booked_by_user_id, service_type_id, "
+                        + "professional_id, time_slot_id, referral_id, preferred_time_frame, appointment_date, start_time, "
+                        + "end_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                a.getAppointmentNumber(), a.getStatus(), id(a.getPatient(), "patient"), id(a.getBookedBy(), "user account"),
+                id(a.getServiceType(), "service type"), idOrNull(a.getProfessional(), "professional"),
+                idOrNull(a.getTimeSlot(), "time slot"), idOrNull(a.getReferral(), "referral"), a.getPreferredTimeFrame(),
+                a.getDate(), a.getStartTime(), a.getEndTime());
+        a.assignDbId(id);
+        for (Resource r : a.getResources()) {
+            execute("allocate " + r.getName() + " to " + what,
+                    "INSERT INTO appointment_resources(appointment_id, resource_id) VALUES (?, ?)", id, id(r, r.getName()));
+        }
+    }
+
+    public Map<Long, Appointment> loadAll(Map<Long, Patient> patients, Map<Long, UserAccount> users,
+                                          Map<Long, ServiceType> serviceTypes, Map<Long, HealthcareProfessional> professionals,
+                                          Map<Long, TimeSlot> slots, Map<Long, Referral> referrals) {
+        Map<Long, Appointment> result = new LinkedHashMap<>();
+        query("load the appointments", "SELECT id, appointment_number, status, patient_id, booked_by_user_id, "
+                + "service_type_id, professional_id, time_slot_id, referral_id, preferred_time_frame, appointment_date, "
+                + "start_time, end_time FROM appointments ORDER BY id", r -> {
+            Appointment a = Appointment.restore(r.getString("appointment_number"),
+                    enumValue(AppointmentStatus.class, r.getString("status"), "appointment status"),
+                    resolve(patients, r.getLong("patient_id"), "patient"),
+                    resolve(users, r.getLong("booked_by_user_id"), "user account"),
+                    resolve(serviceTypes, r.getLong("service_type_id"), "service type"),
+                    resolveOrNull(professionals, r, "professional_id", "professional"),
+                    resolveOrNull(slots, r, "time_slot_id", "time slot"),
+                    resolveOrNull(referrals, r, "referral_id", "referral"),
+                    date(r, "appointment_date"), time(r, "start_time"), time(r, "end_time"),
+                    r.getString("preferred_time_frame"));
+            a.assignDbId(r.getLong("id"));
+            result.put(a.getDbId(), a);
+        });
+        return result;
+    }
+
+    // Is-allocated: adds the resources to their appointments (no capacity check: stored rows are valid)
+    public void loadAllocations(Map<Long, Appointment> appointments, Map<Long, Resource> resources) {
+        query("load the allocated resources", "SELECT appointment_id, resource_id FROM appointment_resources "
+                + "ORDER BY appointment_id, rowid", r -> {
+            Appointment a = resolve(appointments, r.getLong(1), "appointment");
+            Resource res = resolve(resources, r.getLong(2), "resource");
+            a.addResource(res);
+            res.allocate(a);
+        });
+    }
+
+    // ---------------------------------------------------- CO5 re-checks against the database
+
+    // true if a stored appointment already occupies the slot
+    public boolean isSlotOccupied(TimeSlot ts) {
+        return exists("check time slot " + ts.getId(), "SELECT 1 FROM appointments WHERE time_slot_id = ?",
+                id(ts, ts.getId()));
+    }
+
+    // Q1: units of r used by active stored appointments that overlap the slot (half-open intervals);
+    // the quantity of each appointment is its service's quantityNeeded (D-09)
+    public int quantityInUse(Resource r, TimeSlot ts) {
+        long rid = id(r, r.getName());
+        return (int) queryLong("check the use of " + r.getName(),
+                "SELECT COALESCE(SUM(rr.quantity_needed), 0) FROM appointments b "
+                        + "JOIN appointment_resources br ON br.appointment_id = b.id AND br.resource_id = ? "
+                        + "JOIN resource_requirements rr ON rr.service_type_id = b.service_type_id AND rr.resource_id = ? "
+                        + "WHERE b.status IN ('REQUESTED', 'CONFIRMED', 'ARRIVED') AND b.appointment_date = ? "
+                        + "AND b.start_time < ? AND ? < b.end_time",
+                rid, rid, ts.getDate(), ts.getEndTime(), ts.getStartTime());
+    }
+
+    // the stored pool size of r
+    public int quantity(Resource r) {
+        return (int) queryLong("read the quantity of " + r.getName(), "SELECT quantity FROM resources WHERE id = ?",
+                id(r, r.getName()));
+    }
+}

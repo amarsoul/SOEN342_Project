@@ -10,7 +10,7 @@ import java.util.Set;
 
 // this is the availability from the domain model. handles the repetition pattern and generates timeslots
 
-public class Availability {
+public class Availability extends DomainObject {
 private final HealthcareProfessional professional; 
 private ClinicLocation location;                   
 private LocalDate fromDate;
@@ -25,6 +25,26 @@ private boolean specified;
 
 Availability(HealthcareProfessional professional){
 this.professional = professional;
+}
+
+// reconstitution of a stored availability: no validation against today's date (a stored
+// availability can be in the past), no slot generation. The loader links it to its professional and slots.
+public static Availability restore(HealthcareProfessional professional, ClinicLocation cl, LocalDate from, LocalDate to,
+Repetition rep, Set<DayOfWeek> days, Integer dom, LocalTime start, LocalTime end, int duration) {
+Availability av = new Availability(professional);
+av.location = cl;
+av.fromDate = from;
+av.toDate = to;
+av.repetition = rep;
+if (days != null) {
+av.daysOfWeek.addAll(days);
+}
+av.dayOfMonth = dom;
+av.startTime = start;
+av.endTime = end;
+av.slotDurationMinutes = duration;
+av.specified = true;
+return av;
 }
 
 public HealthcareProfessional getProfessional(){
@@ -136,7 +156,8 @@ return periods;
 
 
 // slot of the professional (Creator: an Availability Generates its TimeSlots). Returns the slots created.
-public List<TimeSlot> confirm(){
+// the slot ids come from the TimeSlots registry
+public List<TimeSlot> confirm(TimeSlots slotIds){
 if (!specified){
 throw new DomainException("specify the availability first");
 }
@@ -145,7 +166,7 @@ for (SlotPeriod period : computeSlotPeriods()) {
 if (professional.overlapsExistingSlot(period)) {
 continue; // overlapping periods are skipped
 }
-TimeSlot ts = new TimeSlot(TimeSlot.nextId(), period.date(), period.start(), period.end(),
+TimeSlot ts = new TimeSlot(slotIds.nextId(), period.date(), period.start(), period.end(),
 professional, location, this);
 professional.addTimeSlot(ts);
 created.add(ts);

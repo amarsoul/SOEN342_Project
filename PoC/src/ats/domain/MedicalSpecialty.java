@@ -1,7 +1,7 @@
 package ats.domain;
 
 // this is the medicalspeciality for the domain model
-public class MedicalSpecialty {
+public class MedicalSpecialty extends DomainObject {
     private final String name;
     private final String code;
 

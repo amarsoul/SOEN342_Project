@@ -2,7 +2,7 @@ package ats.domain;
 
 // waiting list entry of the domain model
 
-public class WaitingListEntry {
+public class WaitingListEntry extends DomainObject {
     
 public enum Status { WAITING, OFFERED, SCHEDULED, REMOVED }
 
