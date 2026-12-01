@@ -445,7 +445,8 @@ enforces it:
   counts those rows of requested, confirmed and arrived appointments. A requirement change applies
   to bookings made after it; existing appointments are not given new allocations.
 - **Activity log:** each successful change adds a log entry in the same transaction. Opening a
-  clinical record and every denied attempt are logged too. The table is append-only.
+  clinical record and a denied attempt to open clinical information are logged too; other refused
+  operations are reported on screen and not logged. The table is append-only.
 
 ## Limitations (not in this PoC yet)
 - No real authentication (see Users and roles). Patient accounts are created only with option 19;

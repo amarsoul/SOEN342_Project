@@ -8,7 +8,7 @@
 - **Incomplete:** something required is missing.
 - **N/A:** the item does not apply.
 
-The checks were last run on 2026-12-01 (Task 12), on branch `main` at `d31e5b5` (Task 11, pushed) plus the uncommitted Task 12 changes (UML, contracts, OCL comments and documentation only; no Java, test, Maven or schema change).
+The checks were last run on 2026-12-01 in the final audit (Task 13), on `79679b4` (Task 12, pushed; the same tree as `origin/main`). Task 13 changed documentation only: this checklist and one sentence of `PoC/README.md` (no Java, test, Maven, schema, UML, OCL or contract change).
 
 ## Deliverables (p03.iter3.pdf, page 4)
 
@@ -60,10 +60,11 @@ The checks were last run on 2026-12-01 (Task 12), on branch `main` at `d31e5b5` 
 
 | Item | Status | Note |
 |---|---|---|
-| Branch and commit | Verified | `main` at `d31e5b5` (Task 11), up to date with `origin/main` before the Task 12 changes. Task 9 (`a0b002e`), Task 10 (`4eb4769`) and Task 11 (`d31e5b5`) are committed and pushed |
+| Branch and commit | Verified | `origin/main` at `79679b4` (Task 12). Task 9 (`a0b002e`), Task 10 (`4eb4769`), Task 11 (`d31e5b5`) and Task 12 (`79679b4`) are committed and pushed |
 | Tag `iteration-2` | Verified | Annotated; points to `691ef4e` locally and on `origin` |
-| Tag `iteration-3` | **Incomplete** | Not created yet (only `iteration-2` exists). Create it on the final pushed commit, after the Task 12 commit. Check the exact tag name the TAs expect. |
-| Task 12 changes committed and pushed | **Incomplete** | Left for the team |
+| Tag `iteration-3` | **Incomplete** | Not created yet (only `iteration-2` exists, locally and on `origin`). Create it on the final pushed commit, the one that contains the Task 13 corrections. Check the exact tag name the TAs expect. |
+| Task 12 changes committed and pushed | Verified | `79679b4` contains exactly the 39 Task 12 files |
+| Task 13 corrections (this file, `PoC/README.md`) committed and pushed | **Incomplete** | Left for the team |
 
 ## Implementation limitations (documented in the READMEs)
 
@@ -83,4 +84,4 @@ The checks were last run on 2026-12-01 (Task 12), on branch `main` at `d31e5b5` 
 
 1. p03.iter3.pdf says the project is "expected to be fully functional". The use cases above that are not implemented may cost marks. Register Patient (Task 10, option 19) and a patient's Request Appointment (Task 11, option 20) are implemented and, since Task 12, shown in the design class diagram, SSDs, contracts (CO37 to CO50) and the OCL wording.
 2. A stored patient request has no number, so it cannot be cancelled with Cancel Appointment; staff can only reject it (documented, not changed).
-3. The `iteration-3` tag must point to the final pushed commit that includes the Task 12 files.
+3. The `iteration-3` tag must point to the final pushed commit that includes the Task 12 files and the Task 13 corrections.
