@@ -129,7 +129,8 @@ When a precondition does not hold, the operation reports an error and changes no
   - c.treatmentRecommendations was set to treatment. (attribute modification)
   - c.followUpRequirements was set to followUp. (attribute modification)
 
-**Contract CO11: addPrescriptionItem**
+**Contract CO11: addPrescriptionItem** (SUPERSEDED in Iteration III, kept for traceability)
+- **Status (Iteration III):** Superseded. p03.iter3.pdf removes prescriptions from the scope. This operation and Prescription, PrescriptionLineItem and Medication are not designed, implemented or stored in Iteration III; the contract below is the Iteration II text, unchanged.
 - **Operation:** addPrescriptionItem(medicationId: String, dosage: String, frequency: String, duration: String, quantity: Integer)
 - **Cross References:** Use Case: Record Consultation (extension 5a), Issue Prescription
 - **Preconditions:** A consultation *c* is underway. A Medication with din = medicationId exists.
@@ -155,12 +156,14 @@ When a precondition does not hold, the operation reports an error and changes no
   - (fa is not associated with any TimeSlot or HealthcareProfessional; it stays pending until Administrative Staff assign a slot and confirm it through Confirm Pending Appointment.)
 
 **Contract CO13: endConsultation**
-- **Operation:** endConsultation()
+- **Operation:** endConsultation(additionalNotes: String [0..1])
 - **Cross References:** Use Case: Record Consultation (steps 6-7, extension 6a)
+- **Iteration III change:** the parameter additionalNotes was added for the "additional notes" that p03.iter3.pdf asks for when an appointment is closed. In Iteration II the operation was endConsultation(), with no parameter.
 - **Preconditions:** A consultation *c* is underway and at least one clinical entry has been recorded in c: c.observations, c.treatmentRecommendations or c.followUpRequirements is set, or at least one Diagnosis is associated with c. No particular category (in particular, no Diagnosis) is required. (G) *This minimum-entry rule is a group modeling assumption, not an assignment requirement.*
 - **Postconditions:**
   - c.endTime was set to the current time. (attribute modification)
   - The Appointment *a* that c is Conducted-during had a.status set to Completed. (attribute modification)
+  - If additionalNotes is not blank, a.additionalNotes was set to additionalNotes. (attribute modification, Iteration III)
   - An ActivityLogEntry *log* was created with action "record consultation" and recordType "Consultation", and associated with u and with a's Patient. (instance creation, attribute modification, association formed)
 - **Note:** If no clinical entry has been recorded (extension 6a), the system indicates that at least one clinical entry is required and nothing changes.
 
@@ -405,4 +408,16 @@ When a precondition does not hold, the operation reports an error and changes no
 - **updateResource / retireResource** (Manage Predefined Resources: "adds, updates or retires"). Not given contracts: Resource has no attribute that records a retired resource, and the use case does not say which attributes may be updated. To be settled by the group.
 - **Allocate Resources to Appointment** and **Check Resource Availability** have no operations of their own: allocation is part of selectTimeSlot() (CO4) and the check is rule 4 of the bookable definition (CO21).
 - **Accepting an offer** has no operation of its own: the patient is booked through UC1 and confirmAppointment() (CO5) records the acceptance.
+
+### System operations added in Iteration III (implemented, no contract yet)
+
+These operations exist in the Java proof of concept (`ats.controller.Console`) and are shown in the Iteration III design class diagram. They have no operation contract in this document yet; their behaviour is described in the Iteration III review reports.
+
+- **Register Patient Arrival:** findTodaysAppointments(patientId), registerArrival(appointmentNumber).
+- **Confirm Pending Appointment:** listPendingAppointments(), selectPendingAppointment(position), searchSlotsForPending(), selectSlotForPending(slotId), confirmPendingAppointment(), rejectPendingAppointment().
+- **Record External Referral:** recordExternalReferral(form: ExternalReferral); **View a patient's referrals:** getReferralsOf(patientId).
+- **Reschedule Appointment:** startReschedule(appointmentNumber), searchRescheduleSlots(fromDate, toDate), selectRescheduleSlot(slotId), confirmReschedule().
+- **Export Appointments to iCalendar:** calendarFileExists(outputPath), exportCalendar(selection, fromDate, outputPath, overwrite). Read only: it changes no domain object and creates no ActivityLogEntry.
+- **Accounts (demo, not authentication):** switchUser(username), createProfessionalAccount(professionalId, username).
+- **View clinical record (partial):** viewConsultation(appointmentNumber) shows one consultation and logs the access.
 

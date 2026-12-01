@@ -1,0 +1,23 @@
+@startuml SSD-ExportCalendar-Iteration-III
+' Iteration III: Export Appointments to iCalendar (.ics). System operations of ats.controller.Console.
+' The design-level sequence diagram is Iteration-III/iCalendar/Sequence-Export-iCalendar.puml.
+hide footbox
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+title SSD - Export Appointments to iCalendar (main success scenario, Iteration III)
+actor ":Administrative Staff" as Staff
+participant ":System" as S
+Staff -> S : calendarFileExists(outputPath)
+S --> Staff : false (no file with that name yet)
+Staff -> S : exportCalendar(selection, fromDate, outputPath, overwrite = false)
+note right of S
+  selection = one clinic professional, one patient,
+  or one referral type (INTERNAL or EXTERNAL).
+  Only booked appointments (Confirmed, Arrived, Completed,
+  No-show) from fromDate on; no patient data in the file.
+  Read only: nothing in the system is changed or logged.
+end note
+S --> Staff : number of appointments exported, .ics file path
+@enduml

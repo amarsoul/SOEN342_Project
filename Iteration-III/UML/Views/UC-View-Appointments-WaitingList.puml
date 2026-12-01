@@ -1,0 +1,77 @@
+@startuml UC-View-Appointments-WaitingList
+' Supplementary view of Use-Case-Diagram-Iteration-III.puml (the authoritative, complete diagram).
+' Same use cases and relationships, restricted to appointments and the waiting list.
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #F7F7F7
+  BorderColor #333333
+  BackgroundColor<<critical>> #FCE3C4
+  BorderColor<<critical>> #B05E00
+}
+skinparam actorBorderColor #333333
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 11
+skinparam nodesep 25
+skinparam ranksep 80
+title Use Case View (Iteration III): Appointments and Waiting List\n(supplementary view; the complete diagram is authoritative)
+actor "Administrative Staff" as Staff
+actor "Patient" as Patient
+actor "Healthcare Professional" as HP
+rectangle "Appointment Tracking System" {
+  package "Appointments" {
+    usecase "UC1 Book Appointment\n--\nextension points:\nNo slot (7a)\nResources (9)" as UC1 <<critical>>
+    usecase "Request Appointment" as ReqAppt
+    usecase "Confirm Pending Appointment" as Confirm
+    usecase "Reschedule Appointment" as Resched
+    usecase "Cancel Appointment\n--\nextension point:\nFreed slot" as Cancel
+    usecase "Register Patient Arrival" as Arrival
+  }
+  package "Waiting List" {
+    usecase "Request Waiting List Placement" as WLPlace
+    usecase "Offer Appointment by Phone\n--\nextension point:\nPatient declines" as WLOffer
+    usecase "Remove Patient\nfrom Waiting List" as WLRemove
+    usecase "Update Waiting List Priority" as WLPrio
+  }
+  package "Shared steps" {
+    usecase "Search Patient" as Search
+    usecase "Verify Referral Requirement" as VerRef
+    usecase "UC4 Verify Availability\n--\nextension point:\nResources (4a)" as UC4 <<critical>>
+    usecase "Verify Scheduling Constraints" as VerSched
+    usecase "Identify Eligible\nWaitlisted Patients" as WLElig
+  }
+  usecase "Request Follow-up Appointment\n(see Consultations view)" as FollowUp
+}
+Staff -- UC1
+Staff -- ReqAppt
+Staff -- Confirm
+Staff -- Resched
+Staff -- Cancel
+Staff -- Arrival
+Staff -- WLPlace
+Staff -- WLOffer
+Staff -- WLRemove
+Staff -- WLPrio
+Staff -- Search
+Staff -- UC4
+Patient -- ReqAppt
+Patient -- WLPlace
+HP -- Search
+HP -- FollowUp
+UC1 .[norank].> Search : <<include>>
+UC1 .[norank].> UC4 : <<include>>
+UC1 ..> VerRef : <<include>>
+ReqAppt .[norank].> UC4 : <<include>>
+Resched .[norank].> UC4 : <<include>>
+FollowUp .[norank].> UC4 : <<include>>
+UC4 ..> VerSched : <<include>>
+Arrival .[norank].> Search : <<include>>
+Cancel ..> WLElig : <<include>>
+UC1 <.[norank]. WLPlace : <<extend>>\n[no slot available]
+ReqAppt <.[norank]. WLPlace : <<extend>>\n[no slot available]
+Cancel <.[norank]. WLOffer : <<extend>>\n[eligible patient found]
+WLOffer <.[norank]. WLRemove : <<extend>>\n[patient declines]
+@enduml

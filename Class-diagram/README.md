@@ -1,132 +1,63 @@
-[README.md](https://github.com/user-attachments/files/35045844/README.md)
-# Partial Design Class Diagram (Iteration II)
+# Design Class Diagram (Iteration III)
 
-`Design-class-diagram.puml` is the partial UML design class diagram for the three critical use cases:
-- UC1 Book Appointment
-- UC2 Record Consultation
-- UC3 Issue Referral
-
-It is one integrated diagram and is the authoritative version. The folder `views/` holds three smaller views, one per use case. They are generated from the same model, so they always match the integrated diagram.
+`Design-class-diagram.puml` is the design class diagram of the Iteration III Java proof of concept (`PoC/src/ats`). It is one integrated diagram and it is the authoritative version. It was drawn from the code, not from the Iteration II diagram: every class box, attribute, operation and association was checked against the compiled classes (see `DESIGN-VALIDATION.md`).
 
 ```
-Design-class-diagram/
-├── Design-class-diagram.puml / .png / .svg   authoritative integrated diagram
-├── README.md                                  this file
-├── DESIGN-VALIDATION.md                       traceability and checks
-└── views/
-    ├── DCD-UC1-view.puml / .png / .svg
-    ├── DCD-UC2-view.puml / .png / .svg
-    └── DCD-UC3-view.puml / .png / .svg
+Class-diagram/
+├── Design-class-diagram.puml / .png          authoritative integrated diagram (Iteration III)
+├── README.md                                 this file
+├── DESIGN-VALIDATION.md                      how the diagram was checked against the code
+├── Views/
+│   ├── DCD-Appointments-Iteration-III        UC1, UC4, UC5, pending, cancel, reschedule, arrival
+│   ├── DCD-Clinical-Referrals-Iteration-III  UC2 (no prescriptions), UC3, external referrals
+│   ├── DCD-Waitlist-Resources-Iteration-III  waiting list (CO20, CO28-CO34), resources (CO35, CO36)
+│   ├── DCD-Persistence-Gateway-Iteration-III layers, Data Mapper persistence, calendar Gateway
+│   └── DCD-UC1-view, DCD-UC2-view, DCD-UC3-view   HISTORICAL Iteration II views (not maintained)
+└── Iteration-II/                             the Iteration II diagram, README and validation (marked historical)
 ```
 
-## Scope
+The four `DCD-*-Iteration-III` views are generated from the integrated diagram by a script that copies its class boxes and relationships, so they cannot contradict it. A view shows a class from another view by its name only. In each view, `Console` shows only the operations of that view.
 
-The diagram contains every class, operation, reference and relationship that the 18 interaction diagrams in `Interaction-diagrams/` need:
-- UC1: CO1 to CO5, plus CO4a, the shared isBookable rule.
-- UC2: CO7 to CO13.
-- UC3: CO14 to CO18, including CO16.
+## What the diagram shows
 
-Classes, attributes and associations of the domain model that these diagrams do not use are left out, because this is a partial diagram. Examples are Invoice, Availability and InsuranceCoverage. DESIGN-VALIDATION.md, section 4, lists what was left out and why.
-
-Out of scope: CO6 and CO19 (cancel operations), CO20 to CO36 (Iteration II contracts without interaction diagrams), the login that sets `currentUser`, and program start-up that wires the registries into Console.
-
-## How it was derived
-
-Here is the general progression: operation contracts → interaction diagrams → design classes → methods → attributes → associations and navigability.
-
-1. **Design classes.** Every lifeline type in the 18 diagrams becomes a class. A multiobject (`:Patient`, `:Appointment`, …) is not a class. Note that a message to a multiobject is a message to the collection that the sender holds, so it becomes a collection reference of the sender.
-2. **Methods.** Every message received by an object becomes a public operation of its class, with the parameters and return value drawn in the diagram. A message an object sends only to itself becomes a private (`-`) operation.
-   - A `create(...)` message becomes a `«create»` constructor.
-   - A system operation arriving from the actor becomes a public operation of `Console`.
-3. **Attributes.** Attributes come from the domain model, with the same types and multiplicities. All are private, except Person's, which are protected (`#`) for its subclasses. Two design-level identifiers were added, `TimeSlot.slotId` and `ServiceType.serviceTypeId`, because the contracts look objects up by those ids.
-4. **Associations and navigability.**
-   - An association is drawn with an arrow where one object sends a message to, creates, or keeps a reference to another.
-   - The role name at the arrow end is the name of the reference attribute in code.
-   - Multiplicities are copied from the domain model.
-   - Where an object reaches another only through a parameter or local variable, a dashed dependency is drawn instead.
-
-A script (`DESIGN-VALIDATION.md`, sections 2 and 3) re-reads every message of the 18 interaction diagrams. It confirms that each message has a compatible receiving operation (name and number of arguments) and a visibility path in this diagram: 181 of 181 messages pass.
-
-## Principal design classes
-
-- **Controller**
-  - `Console` is the single facade controller. It receives the 17 system operations with the exact SSD names and parameters, including `requestFollowUp(serviceTypeId, preferredTimeFrame)`.
-- **Registries (collection classes)**
-  - `Patients`, `Appointments`, `ServiceTypes`, `TimeSlots`, `HealthcareProfessionals`, `MedicalSpecialties`, `Medications`, `Referrals` and `ActivityLog`.
-- **Domain software classes**
-  - **UC1:** `Appointment`, `TimeSlot`, `ServiceType`, `ResourceRequirement`, `Resource`, `WaitingListEntry` and `Referral`.
-  - **UC2:** `ClinicalRecord`, `Consultation`, `Diagnosis`, `Prescription`, `PrescriptionLineItem` and `Medication`.
-  - **UC3:** `Referral` and `MedicalSpecialty`.
-  - **Shared:** `Patient`, `HealthcareProfessional`, `UserAccount`, `Person` (abstract), `ClinicLocation` and `ActivityLogEntry`.
-
-## GRASP responsibilities
-
-| Pattern | Where it appears in the diagram |
+| Package | Classes |
 |---|---|
-| **Controller** | `Console` receives all system operations and delegates. It holds the workflow objects `currentAppointment`, `currentConsultation` and `currentReferral`. |
-| **Creator** | Each creator owns the created objects through a composition or association:<br>• `Appointments` creates `Appointment` (CO2, CO12).<br>• `Referrals` creates `Referral` (CO14).<br>• `ActivityLog` creates `ActivityLogEntry`.<br>• `ClinicalRecord` creates `Consultation`, because it *Contains* them.<br>• `Consultation` creates `Diagnosis` (*Records*) and `Prescription` (*Issues*).<br>• `Prescription` creates `PrescriptionLineItem` (*Contains*). |
-| **Information Expert** | Each class answers from the information it holds:<br>• `TimeSlot.isBookable`: availability, occupant, offer and date.<br>• `Resource.hasCapacity`: quantity and allocations.<br>• `Appointment.selectSlot`: knows its own selection.<br>• `Patient.findValidReferral`: its referrals.<br>• `HealthcareProfessional.getBookableSlots` and `practisesAtClinic`.<br>• `MedicalSpecialty.getClinicProfessionals`.<br>• `Consultation.end` and `hasClinicalEntry`.<br>• `Referral.isComplete`.<br>• `Appointments.nextAppointmentNumber` and `Referrals.nextReferralNumber`: they know the numbers in use. |
-| **Low Coupling** | Console couples only to registries and to the four objects it keeps; everything else is reached through them.<br>Associations are navigable one way unless a message is sent both ways (7 two-way associations, each justified in DESIGN-VALIDATION.md).<br>Setters that only the object itself calls are private. |
-| **High Cohesion** | Each class keeps only the operations about its own data.<br>Registries only find, create and number objects.<br>Console contains no domain logic. |
+| `ats.ui` | `Menu`: the console menu and the command-line start-up (`--db`, `--today`, `--user`, `--reset`, `--setup-clinic-admin`). |
+| `ats.controller` | `Console` (facade controller for every system operation, with the role checks), its result records `CalendarExport`, `ExternalReferral`, `FreedSlot`, `ImportReport`, `Preview`, and `ReferralView`, `ReferralWarning`, `CsvFile`. |
+| `ats.domain` | The domain classes (`Patient`, `HealthcareProfessional`, `AdministrativeStaff`, `UserAccount`, `Appointment`, `TimeSlot`, `Availability`, `ServiceType`, `Referral`, `ClinicalRecord`, `Consultation`, `Diagnosis`, `WaitingListEntry`, `Resource`, `ResourceRequirement`, `ActivityLogEntry`, …), the enumerations, the registries (`Registries` and one registry per kind of object) and the value types used by the controller, the calendar export and the mappers (`AvailabilityCriteria`, `SlotPeriod`, `CalendarEvent`, `CalendarExportSelection`, `ReferralType`). |
+| `ats.calendar` | The Gateway: interface `CalendarGateway`, its implementation `IcsCalendarGateway`, the serializer `IcsWriter` and `CalendarExportException`. |
+| `ats.persistence` | `Database` (connection and transactions), `DataLoader` (loads the registries), `Mappers` (holds the 17 mappers), abstract `Mapper` and its 17 subclasses (`AppointmentMapper` is drawn on its own, the other 16 in one box), `SchemaInstaller`, `Seeder`, `PersistenceException`. |
 
-## Why registry classes appear
+Not shown as their own box: private helper types (`Console.RowPlan`, `Console.Step`, `Mapper.RowReader`, `Database.Work`/`VoidWork`, `SchemaInstaller.SchemaObject`/`State`/`Result`, `Seeder.Outcome`, `Menu.EndOfInput`, `CalendarExportSelection.Mode`, `Codes`). Trivial getters and setters, constructors, `restore(...)` factories used only by the mappers, and `toString`/`equals`/`hashCode` are omitted.
 
-The interaction diagrams follow Quiz 3, where `:VehicleDB`, `:StationDB` and `:SessionDB` hold the objects of one kind. A registry:
-- finds an object by its identifier (`find(...)`);
-- creates and adds new objects when it is their Creator (`makeAppointment`, `makeFollowUp`, `makeReferral`, `record`);
-- hands out unique numbers (`nextAppointmentNumber`, `nextReferralNumber`).
+Excluded by p03.iter3.pdf and therefore absent from the diagram and the code: `Prescription`, `PrescriptionLineItem`, `Medication`, `Medications`, invoices and payments.
 
-Registries are design classes, not domain concepts, so they are not in the domain model. In code each registry keeps a `List` of its objects ("a container class is necessary to maintain attribute visibility").
+## Notation and decisions
 
-The diagram distinguishes three kinds of operation:
-- **Registry operations:** `find`, `search`, `make…` and `next…Number`.
-- **Instance operations:** for example `Appointment.setStatus(...)` and `Referral.submit(n)`.
-- **Constructors:** `«create»`.
+- **Associations come from Java fields.** An arrow goes from the class that holds the reference to the referenced class, with the field name as role name. A two-way arrow (`<-->`) means both classes hold a reference (for example `Appointment.timeSlot` and `TimeSlot.occupant`). Dashed arrows are dependencies: a parameter, a local variable or a created object, with no field.
+- **Multiplicities** come from the Java field (single reference or collection) and from `schema.sql` (NOT NULL and UNIQUE). Examples: `Appointment 0..1 -- 0..1 TimeSlot` (a slot holds at most one appointment, `appointments.time_slot_id` is UNIQUE, and a cancelled appointment releases its slot); `UserAccount 0..1 --> 1 Person` (one account per person, UNIQUE person columns in `user_accounts`); `Referral --> 1 issuedBy`.
+- **Composition** is used only where the part is created by, and cannot exist without, its whole: `ClinicalRecord` and its `Consultation`s, `Consultation` and its `Diagnosis`es, `ServiceType` and its `ResourceRequirement`s, `ActivityLog` and its entries, `Registries` and its registries, `Mappers` and its mappers. The registries aggregate (hollow diamond) the objects they index.
+- **Database keys are not business identifiers.** `DomainObject.dbId` is the SQLite surrogate key. The business identifiers are separate attributes: `Patient.patientId`, `HealthcareProfessional.id`, `Appointment.appointmentNumber`, `Referral.referralNumber`, `TimeSlot.id`, `ServiceType.id`, `ClinicalRecord.recordNumber`, `AdministrativeStaff.employeeId`, `UserAccount.username`.
+- **Mappers are separate from the domain.** `ats.domain` imports no `java.sql` or persistence type; all SQL is in the mappers. `Console` changes the domain objects and saves them through the mappers inside one `Database` transaction.
+- **Gateway direction.** `Console` depends on the `CalendarGateway` interface (field `calendarGateway`); `IcsCalendarGateway` realizes it. `Console` creates the default `IcsCalendarGateway` and accepts another one through `setCalendarGateway`. The gateway depends only on `ats.domain.CalendarEvent`; it does not know `Console` or the database.
+- **Role checks** are in `Console`: Clinic Administrator or Administrative Staff (`Role.isAdministrative()`) for booking, availability, accounts, arrival, external referrals, pending appointments, cancel, reschedule, waiting list and the calendar export; Clinic Administrator only for `addResource` and `defineResourceRequirement`; a Healthcare Professional for consultations and referrals.
 
-`find` and `add` sent to a multiobject are operations of the collection, not of the element class. `quantityInUse(ts, a)` in CO4a is the one container message with project logic. It is realised as the private helper `Resource.quantityInUse` over `Resource.allocatedTo` (DESIGN-VALIDATION.md, section 5, item 1).
+## Relation to Iteration II
 
-## Important object-visibility decisions
+The Iteration II diagram was a partial design for UC1 to UC3, derived from the 18 interaction diagrams. It is kept in `Iteration-II/` with its README and validation; only its title and a header comment were changed to mark it as historical. The main differences:
 
-- **Console** has attribute visibility to all nine registries, which are created at start-up and passed in. It also holds `currentUser` and the three workflow objects. No global or singleton access is used.
-- **Parameter visibility becomes attribute visibility in constructors**. Examples:
-  - `Appointment(p, u)` stores *Booked-for* and *Booked-by*.
-  - `Referral(p, hp)` stores *Concerns* and *Issued-by*.
-  - `Consultation(a)` stores *Conducted-during*.
-  - `PrescriptionLineItem(m, …)` stores *Prescribes*.
-  - `ActivityLogEntry(…, u[, p])` stores *Performed-by* and *Concerns*.
-- **Two-way navigation** is used only where both directions are used:
-  - `Appointment`–`TimeSlot` (*Occupies*)
-  - `TimeSlot`–`HealthcareProfessional` (*Available-during*)
-  - `ServiceType`–`HealthcareProfessional` (*Provides*)
-  - `Appointment`–`Resource` (*Is-allocated*)
-  - `TimeSlot`–`WaitingListEntry` (*Is-offered*)
-  - `Referral`–`Patient` (*Concerns*)
-  - `Referral`–`Appointment` (*Results-in*)
-- **Dependencies (dashed arrows)** show local or parameter visibility that carries a message and has no association used for it. Examples:
-  - Console reaching `p`, `hp`, `st`, `ms`, `cr` and the CO7 appointment;
-  - `TimeSlot.isBookable` reaching `st`, `rr` and `R`;
-  - `Appointment` reaching `rr` and `w`;
-  - `Referrals` calling `p.addReferral(r)`.
+- Prescriptions and medications are removed (excluded by p03.iter3.pdf); CO11 is superseded.
+- The diagram now covers the whole proof of concept: UC4, UC5, CSV import and export, waiting list, resources, pending confirmation, cancel, reschedule, arrival, external referrals and the iCalendar export.
+- Persistence (`ats.persistence`), the calendar Gateway (`ats.calendar`) and the presentation (`ats.ui`) are new packages.
+- Identifiers follow the code: for example `TimeSlot.id` and `ServiceType.id` instead of `slotId` and `serviceTypeId`.
+- `Consultation.end(end, additionalNotes)` and `Console.endConsultation(additionalNotes)` replace `endConsultation()`.
 
-## Reading the diagram
+## Regenerating
 
-- `+` public, `-` private, `#` protected.
-- `«create»` marks a constructor.
-- An arrow end with a role name and multiplicity is a reference attribute of the class at the other end.
-- A filled diamond is composition, a hollow diamond is aggregation, and a dashed arrow is a dependency.
-- Association names in the middle of a line, such as *Booked-for*, are the domain model's names.
-- The integrated diagram is dense: a few role names overlap at the top of HealthcareProfessional and ServiceType. Zoom into the SVG or use the use-case views. DESIGN-VALIDATION.md section 3 lists every association end in text.
-
-## How to regenerate the images
-
-```bash
-# from the Design-class-diagram folder (PlantUML 1.2024.7 and Graphviz were used)
-java -DPLANTUML_LIMIT_SIZE=16384 -jar plantuml.jar -tpng Design-class-diagram.puml views/*.puml
-java -DPLANTUML_LIMIT_SIZE=16384 -jar plantuml.jar -tsvg Design-class-diagram.puml views/*.puml
-# syntax check only
-java -jar plantuml.jar -checkonly Design-class-diagram.puml views/*.puml
+```
+cd Class-diagram
+plantuml -DPLANTUML_LIMIT_SIZE=16384 -tpng Design-class-diagram.puml
+cd Views && plantuml -DPLANTUML_LIMIT_SIZE=16384 -tpng DCD-*-Iteration-III.puml
 ```
 
-`-DPLANTUML_LIMIT_SIZE=16384` is needed for the PNG. Without it PlantUML cuts images taller or wider than 4096 pixels. Some edges use PlantUML's `-[norank]->` option, which only affects layout and has no UML meaning.
-
-If the integrated `.puml` is edited by hand, edit the matching view as well, or remove the view, so the views never disagree with the authoritative diagram.
+The views must be regenerated from the integrated diagram (the generator script is in the Task 8 review package) whenever the integrated diagram changes.

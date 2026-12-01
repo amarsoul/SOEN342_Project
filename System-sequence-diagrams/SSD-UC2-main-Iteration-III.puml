@@ -1,0 +1,34 @@
+@startuml SSD-UC2-main-Iteration-III
+' Iteration III version of SSD-UC2-main.png (which is kept unchanged as the Iteration II artifact).
+' Changes: the prescription loop (addPrescriptionItem, CO11) is removed because p03.iter3.pdf excludes
+' prescriptions, and endConsultation takes the additional notes of the closed appointment (CO13).
+' recordRecommendations (CO10) is optional: a consultation with only a diagnosis can be ended (Task 8 review fix).
+hide footbox
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+title SSD - UC2 Record Consultation (main success scenario, Iteration III)
+actor ":Healthcare Professional" as HP
+participant ":System" as S
+HP -> S : startConsultation(appointmentId)
+S --> HP : patient summary and clinical history
+opt observations to record
+  HP -> S : recordObservations(observations)
+  S --> HP : observations saved
+end
+loop for each diagnosis
+  HP -> S : addDiagnosis(code, description)
+  S --> HP : diagnosis added
+end
+opt treatment recommendations or follow-up requirements to record
+  HP -> S : recordRecommendations(treatment, followUp)
+  S --> HP : recommendations saved
+end
+opt follow-up appointment is required
+  HP -> S : requestFollowUp(serviceTypeId, preferredTimeFrame)
+  S --> HP : follow-up appointment (Requested)
+end
+HP -> S : endConsultation(additionalNotes)
+S --> HP : consultation summary
+@enduml

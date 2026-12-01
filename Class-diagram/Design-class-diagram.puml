@@ -1,387 +1,718 @@
 @startuml Design-class-diagram
+' Appointment Tracking System - Design Class Diagram, Iteration III (authoritative, integrated).
+' Source of truth: the Java code in PoC/src/ats (checked with javap on the compiled classes).
+' Shown: every production class except private helper types (Console.RowPlan, Console.Step,
+' Mapper.RowReader, SchemaInstaller.SchemaObject/State) and the Menu.EndOfInput signal.
+' Trivial getters/setters, constructors, restore(...) factories, toString/equals/hashCode are omitted.
+' Associations come from Java fields (navigability = the class that holds the reference);
+' dashed arrows are dependencies (parameter, local variable or creation, no field).
+' Excluded by p03.iter3.pdf and not in the code: Prescription, PrescriptionLineItem, Medication,
+' Medications, Invoice, Payment. The Iteration II diagram is kept in Class-diagram/Iteration-II/.
+' Detailed views: Class-diagram/Views/DCD-*-Iteration-III.puml
+' Regenerate: plantuml -tpng Design-class-diagram.puml
 hide circle
 hide empty members
 skinparam classAttributeIconSize 0
 skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName Arial
+skinparam defaultFontSize 12
 skinparam classFontStyle bold
-skinparam ArrowFontSize 11
-skinparam nodesep 60
-skinparam ranksep 70
-title Appointment Tracking System - Partial Design Class Diagram (UC1, UC2, UC3) - Iteration II
+skinparam ArrowFontSize 10
+skinparam packageStyle folder
+skinparam nodesep 40
+skinparam ranksep 60
+title Appointment Tracking System - Design Class Diagram (Iteration III)\nJava proof of concept: ats.ui, ats.controller, ats.domain, ats.calendar, ats.persistence (SQLite)
 
-class Console {
-  - patients : Patients
-  - appointments : Appointments
-  - serviceTypes : ServiceTypes
-  - timeSlots : TimeSlots
-  - professionals : HealthcareProfessionals
-  - specialties : MedicalSpecialties
-  - medications : Medications
-  - referrals : Referrals
-  - activityLog : ActivityLog
-  - currentUser : UserAccount [0..1]
-  - currentAppointment : Appointment [0..1]
-  - currentConsultation : Consultation [0..1]
-  - currentReferral : Referral [0..1]
-  --
-  + searchPatients(criteria : SearchCriteria) : Patient [*]
-  + startNewBooking(patientId : PatientID) : String
-  + specifyService(serviceTypeId : String, fromDate : Date, toDate : Date) : TimeSlot [*]
-  + selectTimeSlot(slotId : String) : String
-  + confirmAppointment() : String
-  + startConsultation(appointmentId : String) : String
-  + recordObservations(observations : String)
-  + addDiagnosis(code : String, description : String)
-  + recordRecommendations(treatment : String, followUp : String)
-  + addPrescriptionItem(medicationId : String, dosage : String, frequency : String, duration : String, quantity : Integer)
-  + requestFollowUp(serviceTypeId : String, preferredTimeFrame : String) : String
-  + endConsultation() : String
-  + startReferral(patientId : PatientID) : String
-  + setRequestedSpecialty(specialtyId : String) : HealthcareProfessional [*]
-  + setRequestedProfessional(professionalId : String) : Boolean
-  + enterReferralDetails(clinicalReason : String, priority : Priority)
-  + submitReferral() : String
+package "ats.ui" {
+  class Menu {
+    - console : Console
+    + {static} launch(args : String[]) : int
+    + {static} main(args : String[])
+  }
 }
-class Medications {
-  --
-  + find(din : String) : Medication
+
+package "ats.controller" {
+  class Console <<facade controller>> {
+    + {static} DEFAULT_CALENDAR_FILE : String
+    - currentUser : UserAccount
+    - currentAppointment : Appointment [0..1]
+    - currentAvailability : Availability [0..1]
+    - arrivalPatient : Patient [0..1]
+    - currentConsultation : Consultation [0..1]
+    - currentReferral : Referral [0..1]
+    - currentPending : Appointment [0..1]
+    - currentReschedule : Appointment [0..1]
+    - rescheduleSlot : TimeSlot [0..1]
+    - freedSlots : Map<String, String>
+    - unansweredOffers : Map<String, Set<Long>>
+    --
+    + {static} open(db : Database, username : String) : Console
+    .. UC1 Book Appointment / UC4 ..
+    + searchPatients(criteria : String) : List<Patient>
+    + startNewBooking(patientId : String) : String
+    + specifyService(serviceTypeId : String, fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
+    + selectTimeSlot(slotId : String) : String
+    + confirmAppointment() : String
+    + cancelBooking()
+    + searchAvailability(criteria : AvailabilityCriteria, fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
+    .. UC5 Make Availability, CSV ..
+    + startAvailability(professionalId : String) : HealthcareProfessional
+    + specifyAvailability(locationName, fromDate, toDate, repetition, days, dayOfMonth, startTime, endTime, duration) : Preview
+    + confirmAvailability() : int
+    + cancelAvailability()
+    + importAvailability(filePath : String) : ImportReport
+    + exportAvailability(filePath : String) : int
+    .. accounts and arrival ..
+    + switchUser(newUsername : String) : UserAccount
+    + createProfessionalAccount(professionalId : String, newUsername : String) : UserAccount
+    + findTodaysAppointments(patientId : String) : List<Appointment>
+    + registerArrival(appointmentNumber : String) : String
+    .. UC2 Record Consultation ..
+    + startConsultation(appointmentNumber : String) : String
+    + recordObservations(observations : String)
+    + addDiagnosis(code : String, description : String) : Diagnosis
+    + recordRecommendations(treatment : String, followUp : String)
+    + requestFollowUp(serviceTypeId : String, preferredTimeFrame : String) : Appointment
+    + endConsultation(additionalNotes : String) : String
+    + viewConsultation(appointmentNumber : String) : String
+    .. UC3 Issue Referral / external referral ..
+    + startReferral(patientId : String) : String
+    + setRequestedSpecialty(specialty : String) : List<HealthcareProfessional>
+    + setRequestedProfessional(professionalId : String) : HealthcareProfessional
+    + enterReferralDetails(clinicalReason : String, priority : Priority)
+    + submitReferral(submitDespiteActiveReferral : boolean) : String
+    + cancelReferral()
+    + recordExternalReferral(form : ExternalReferral) : String
+    + getReferralsOf(patientId : String) : List<ReferralView>
+    .. pending, cancel, reschedule ..
+    + listPendingAppointments() : List<Appointment>
+    + selectPendingAppointment(position : int) : String
+    + searchSlotsForPending() : List<TimeSlot>
+    + selectSlotForPending(slotId : String) : String
+    + confirmPendingAppointment() : String
+    + rejectPendingAppointment() : String
+    + cancelAppointment(appointmentNumber : String) : FreedSlot
+    + startReschedule(appointmentNumber : String) : String
+    + searchRescheduleSlots(fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
+    + selectRescheduleSlot(slotId : String) : String
+    + confirmReschedule() : FreedSlot
+    .. waiting list ..
+    + requestWaitingListPlacement(patientId, professionalId, specialtyId, serviceTypeId, fromDate, toDate, reason, priority) : WaitingListEntry
+    + addToWaitingList(reason : String, priority : Priority, professionalId : String) : WaitingListEntry
+    + offerAppointment(entryId : long, slotId : String) : String
+    + declineOffer(entryId : long) : String
+    + recordOfferNotAnswered(entryId : long) : String
+    + removeFromWaitingList(entryId : long) : String
+    + updateWaitingListPriority(entryId : long, priority : Priority) : String
+    .. resources ..
+    + addResource(name : String, type : ResourceType, quantity : int, locationName : String) : Resource
+    + defineResourceRequirement(serviceTypeId : String, resourceName : String, quantityNeeded : int) : String
+    + getResources() : List<Resource>
+    .. iCalendar export (Iteration III) ..
+    + exportCalendar(selection : CalendarExportSelection, fromDate : LocalDate, outputPath : String, overwrite : boolean) : CalendarExport
+    + calendarFileExists(outputPath : String) : boolean
+    + setCalendarGateway(gateway : CalendarGateway)
+  }
+  class "Console.CalendarExport" as CalendarExport <<record>> {
+    exported : int
+    fromDate : LocalDate
+    selection : String
+    file : Path
+  }
+  class "Console.ExternalReferral" as ExternalReferral <<record>> {
+    patientId, licenceNumber, physicianFirstName,
+    physicianLastName, practiceAddress, specialty,
+    professionalId, clinicalReason : String
+    priority : Priority
+    dateIssued : LocalDate
+  }
+  class "Console.FreedSlot" as FreedSlot <<record>> {
+    appointment : Appointment
+    freedSlot : TimeSlot [0..1]
+    eligible : List<WaitingListEntry>
+  }
+  class "Console.ImportReport" as ImportReport <<record>> {
+    imported : int
+    rejected : List<String>
+  }
+  class "Console.Preview" as Preview <<record>> {
+    periods : List<SlotPeriod>
+    overlapping : List<SlotPeriod>
+  }
+  class ReferralView <<record>> {
+    referralNumber, patientId, request, referredBy : String
+    priority : Priority
+    status : ReferralStatus
+    referredByExternalPhysician : boolean
+    clinicalReason : String [0..1]
+    ~ {static} of(r : Referral, withClinicalReason : boolean) : ReferralView
+    + showsClinicalReason() : boolean
+  }
+  class ReferralWarning {
+    - activeReferrals : List<ReferralView>
+  }
+  class CsvFile {
+    + {static} read(filePath : String) : CsvFile
+    + {static} write(filePath : String, lines : List<String>)
+  }
 }
-class ActivityLog {
-  --
-  + record(u : UserAccount, action : String, recordType : String)
-  + record(u : UserAccount, action : String, recordType : String, p : Patient)
+
+package "ats.domain" {
+  ' ---------- registries (identity maps, loaded once by DataLoader) ----------
+  class Registries {
+    + patients() : Patients
+    + professionals() : HealthcareProfessionals
+    + appointments() : Appointments
+    + referrals() : Referrals
+    + timeSlots() : TimeSlots
+    + serviceTypes() : ServiceTypes
+    + specialties() : MedicalSpecialties
+    + locations() : ClinicLocations
+    + resources() : Resources
+    + users() : UserAccounts
+    + waitingList() : WaitingList
+    + activityLog() : ActivityLog
+  }
+  class Patients {
+    + search(criteria : String) : List<Patient>
+    + find(patientId : String) : Patient
+  }
+  class HealthcareProfessionals {
+    + find(id : String) : HealthcareProfessional
+    + findMatching(c : AvailabilityCriteria) : List<HealthcareProfessional>
+    + findExternal(licence : String) : HealthcareProfessional
+  }
+  class Appointments {
+    + makeAppointment(p : Patient, by : UserAccount) : Appointment
+    + nextAppointmentNumber() : String
+    + findPending(current : Appointment) : List<Appointment>
+    + findFor(p : Patient, d : LocalDate) : List<Appointment>
+  }
+  class Referrals {
+    + nextReferralNumber(n : int) : String
+    + similarActive(draft : Referral) : List<Referral>
+  }
+  class TimeSlots {
+    + nextId() : String
+    + find(id : String) : TimeSlot
+  }
+  class ServiceTypes {
+    + find(id : String) : ServiceType
+  }
+  class MedicalSpecialties {
+    + findOrCreate(name : String) : MedicalSpecialty
+  }
+  class ClinicLocations {
+    + findOrCreate(name : String) : ClinicLocation
+  }
+  class Resources {
+    + find(name : String) : Resource
+  }
+  class UserAccounts {
+    + find(username : String) : UserAccount
+  }
+  class WaitingList {
+    + {static} RANKING : Comparator<WaitingListEntry>
+    + eligibleFor(ts : TimeSlot, st : ServiceType) : List<WaitingListEntry>
+    + nextToOffer(ts : TimeSlot, st : ServiceType, skipped : Collection<Long>) : WaitingListEntry
+  }
+  class ActivityLog {
+    + record(by : UserAccount, action : String, recordType : String, concerns : Patient)
+  }
+
+  ' ---------- people and accounts ----------
+  abstract class DomainObject {
+    - dbId : Long [0..1] {surrogate key, not a business id}
+  }
+  abstract class Person {
+    - firstName : String
+    - lastName : String
+    - phone : String [0..1]
+    + getFullName() : String
+  }
+  class Patient {
+    - patientId : String {unique}
+    - dateOfBirth : LocalDate [0..1]
+    - insuranceNumber : String [0..1]
+    + addReferral(r : Referral)
+    + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
+    + matches(criteria : String) : boolean
+  }
+  class AdministrativeStaff {
+    - employeeId : String {unique}
+  }
+  class HealthcareProfessional {
+    - id : String {unique}
+    - licenceNumber : String [0..1]
+    - profession : String
+    - external : boolean
+    - practiceAddress : String [0..1]
+    + practisesAtClinic() : boolean
+    + practisesAt(cl : ClinicLocation) : boolean
+    + specializesIn(ms : MedicalSpecialty) : boolean
+    + provides(st : ServiceType) : boolean
+    + getMainSpecialty() : MedicalSpecialty
+    + createAvailability() : Availability
+    + getBookableSlots(from : LocalDate, to : LocalDate, st : ServiceType, booking : Appointment) : List<TimeSlot>
+    + overlapsExistingSlot(p : SlotPeriod) : boolean
+    + {static} externalPhysician(id, licence, first, last, address : String) : HealthcareProfessional
+  }
+  class UserAccount {
+    - username : String {unique}
+    - role : String
+    + role() : Role
+    + hasClinicalAccess() : boolean
+  }
+  enum Role {
+    PATIENT
+    ADMINISTRATIVE_STAFF
+    HEALTHCARE_PROFESSIONAL
+    CLINIC_ADMINISTRATOR
+    + isAdministrative() : boolean
+  }
+
+  ' ---------- clinic, services, availability ----------
+  class ClinicLocation {
+    - name : String {unique}
+    - address : String [0..1]
+    - phone : String [0..1]
+  }
+  class MedicalSpecialty {
+    - name : String {unique}
+    - code : String [0..1]
+  }
+  class ServiceType {
+    - id : String {unique}
+    - name : String
+    - durationMinutes : int
+    - requiresReferral : boolean
+    + addProvider(hp : HealthcareProfessional)
+    + addRequirement(r : Resource, quantityNeeded : int)
+    + setRequirement(r : Resource, quantityNeeded : int)
+    + getQuantityNeeded(r : Resource) : int
+  }
+  class Availability {
+    - fromDate : LocalDate
+    - toDate : LocalDate
+    - repetition : Repetition
+    - daysOfWeek : Set<DayOfWeek>
+    - dayOfMonth : Integer [0..1]
+    - startTime : LocalTime
+    - endTime : LocalTime
+    - slotDurationMinutes : int
+    + specify(cl, from, to, rep, days, dayOfMonth, start, end, slotMinutes)
+    + computeSlotPeriods() : List<SlotPeriod>
+    + findOverlappingPeriods() : List<SlotPeriod>
+    + confirm(slotIds : TimeSlots) : List<TimeSlot>
+  }
+  enum Repetition {
+    DAILY
+    WEEKLY
+    MONTHLY
+  }
+  class TimeSlot {
+    - id : String {unique}
+    - date : LocalDate
+    - startTime : LocalTime
+    - endTime : LocalTime
+    - isAvailable : boolean
+    + overlaps(d : LocalDate, start : LocalTime, end : LocalTime) : boolean
+    + isBookable(st : ServiceType, booking : Appointment) : boolean
+    + getDurationMinutes() : long
+    + hold()
+    + release()
+  }
+
+  ' ---------- appointments ----------
+  class Appointment {
+    - appointmentNumber : String [0..1] {unique}
+    - status : AppointmentStatus
+    - date : LocalDate [0..1]
+    - startTime : LocalTime [0..1]
+    - endTime : LocalTime [0..1]
+    - preferredTimeFrame : String [0..1]
+    - arrivalTime : LocalDateTime [0..1]
+    - additionalNotes : String [0..1]
+    + specifyService(st : ServiceType, from : LocalDate, to : LocalDate)
+    + selectSlot(ts : TimeSlot) : boolean
+    + rejectionReason(ts : TimeSlot) : String
+    + confirm(number : String)
+    + reject()
+    + cancel() : TimeSlot [0..1]
+    + moveTo(ts : TimeSlot) : TimeSlot
+    + arrive(time : LocalDateTime)
+    + isActive() : boolean
+    + isPendingRequest() : boolean
+    + {static} followUp(p, requestedBy, st, timeFrame, c : Consultation) : Appointment
+  }
+  enum AppointmentStatus {
+    REQUESTED
+    CONFIRMED
+    ARRIVED
+    COMPLETED
+    CANCELLED
+    NO_SHOW
+  }
+
+  ' ---------- referrals ----------
+  class Referral {
+    - referralNumber : String [0..1] {unique}
+    - dateIssued : LocalDate
+    - clinicalReason : String [0..1]
+    - status : ReferralStatus
+    - priority : Priority [0..1]
+    + {static} draft(p : Patient, issuedBy : HealthcareProfessional, d : LocalDate) : Referral
+    + {static} received(p, physician, recordedBy, ms, hp, reason, priority, d) : Referral
+    + enterDetails(reason : String, p : Priority)
+    + submit(number : String)
+    + isValidFor(ms : MedicalSpecialty, hp : HealthcareProfessional) : boolean
+    + markScheduled()
+    + isActive() : boolean
+  }
+  enum ReferralStatus {
+    DRAFT
+    OPEN
+    SCHEDULED
+    COMPLETED
+    CANCELLED
+  }
+  enum Priority {
+    URGENT
+    HIGH
+    ROUTINE
+  }
+
+  ' ---------- clinical (no prescriptions) ----------
+  class ClinicalRecord {
+    - recordNumber : String {unique}
+    - dateOpened : LocalDate
+    + newConsultation(a : Appointment, d : LocalDate, start : LocalTime) : Consultation
+    + getHistory() : List<Consultation>
+  }
+  class Consultation {
+    - date : LocalDate
+    - startTime : LocalTime
+    - endTime : LocalTime [0..1]
+    - observations : String [0..1]
+    - treatmentRecommendations : String [0..1]
+    - followUpRequirements : String [0..1]
+    + newDiagnosis(code : String, description : String) : Diagnosis
+    + addFollowUp(a : Appointment)
+    + hasClinicalEntry() : boolean
+    + isUnderway() : boolean
+    + end(end : LocalTime, additionalNotes : String)
+  }
+  class Diagnosis {
+    - code : String
+    - description : String
+  }
+
+  ' ---------- waiting list ----------
+  class WaitingListEntry {
+    - fromDate : LocalDate [0..1]
+    - toDate : LocalDate [0..1]
+    - reason : String
+    - priority : Priority
+    - dateRequested : LocalDateTime
+    - status : WaitingListEntry.Status
+    + {static} request(p, addedBy, hp, ms, st, from, to, reason, priority, at) : WaitingListEntry
+    + isEligibleFor(ts : TimeSlot, st : ServiceType) : boolean
+    + offer(ts : TimeSlot)
+    + accept(a : Appointment)
+    + decline()
+    + notAnswered()
+    + remove()
+    + changePriority(p : Priority)
+    + priorityRank() : int
+  }
+  enum "WaitingListEntry.Status" as WLStatus {
+    WAITING
+    OFFERED
+    OFFER_DECLINED
+    SCHEDULED
+    REMOVED
+  }
+
+  ' ---------- resources ----------
+  class Resource {
+    - name : String {unique}
+    - quantity : int
+    - type : ResourceType
+    + allocate(a : Appointment)
+    + deallocate(a : Appointment)
+    + hasCapacity(ts : TimeSlot, q : int, booking : Appointment) : boolean
+  }
+  class ResourceRequirement {
+    - quantityNeeded : int
+  }
+  enum ResourceType {
+    ROOM
+    EQUIPMENT
+    HUMAN_ROLE
+  }
+
+  ' ---------- accountability ----------
+  class ActivityLogEntry <<record>> {
+    timestamp : LocalDateTime
+    action : String
+    recordType : String
+  }
+
+  ' ---------- values used by the controller, calendar and mappers ----------
+  class AvailabilityCriteria <<record>> {
+    serviceType : ServiceType [0..1]
+    specialty : MedicalSpecialty [0..1]
+    professional : HealthcareProfessional [0..1]
+    + matches(hp : HealthcareProfessional) : boolean
+  }
+  class SlotPeriod <<record>> {
+    date : LocalDate
+    start : LocalTime
+    end : LocalTime
+  }
+  class CalendarEvent <<record>> {
+    appointmentId : long
+    appointmentNumber : String
+    date : LocalDate
+    start : LocalTime
+    end : LocalTime
+    summary, description, location : String
+  }
+  class CalendarExportSelection {
+    - mode : CalendarExportSelection.Mode
+    - id : String [0..1]
+    - referralType : ReferralType [0..1]
+    + {static} byProfessional(id : String) : CalendarExportSelection
+    + {static} byPatient(id : String) : CalendarExportSelection
+    + {static} byReferralType(t : ReferralType) : CalendarExportSelection
+  }
+  enum ReferralType {
+    INTERNAL
+    EXTERNAL
+    + {static} of(r : Referral) : ReferralType
+  }
+  class SystemDate {
+    + {static} today() : LocalDate
+    + {static} now() : LocalDateTime
+  }
+  class DomainException
 }
-class Patients {
-  --
-  + search(criteria : SearchCriteria) : Patient [*]
-  + find(patientId : PatientID) : Patient
+
+package "ats.calendar" {
+  interface CalendarGateway <<gateway>> {
+    + fileExtension() : String
+    + exists(file : Path) : boolean
+    + export(events : List<CalendarEvent>, file : Path, overwrite : boolean)
+  }
+  class IcsCalendarGateway {
+    + {static} CLINIC_ZONE : ZoneId
+    - clock : Supplier<Instant>
+  }
+  class IcsWriter {
+    + write(events : List<CalendarEvent>, stamp : Instant) : String
+  }
+  class CalendarExportException
 }
-class Appointments {
-  --
-  + find(appointmentId : String) : Appointment
-  + makeAppointment(p : Patient, u : UserAccount) : Appointment
-  + makeFollowUp(p : Patient, st : ServiceType, timeFrame : String, u : UserAccount) : Appointment
-  + nextAppointmentNumber() : String
+
+package "ats.persistence" {
+  class Database {
+    + {static} openFile(file : Path) : Database
+    + {static} openInMemory() : Database
+    + inTransaction(work) : T
+    + inReadTransaction(work) : T
+    + savepoint(name : String, work) : T
+  }
+  class DataLoader {
+    + load() : Registries
+    + loadActivityLog(reg : Registries) : List<ActivityLogEntry>
+  }
+  class Mappers {
+    + locations, specialties, patients, professionals, staff,
+    + users, serviceTypes, resources, availabilities, timeSlots,
+    + referrals, appointments, waitingList, activityLog,
+    + clinicalRecords, consultations, diagnoses : <concrete mappers>
+  }
+  abstract class Mapper {
+    # db : Database
+  }
+  class AppointmentMapper {
+    + insert(a : Appointment)
+    + cancel(a, status, freed : TimeSlot) : boolean
+    + reschedule(a : Appointment, ts : TimeSlot) : boolean
+    + quantityInUse(r : Resource, ts : TimeSlot, except : Appointment) : int
+    + findCalendarEvents(s : CalendarExportSelection, from : LocalDate) : List<CalendarEvent>
+  }
+  class "PatientMapper, StaffMapper,\nProfessionalMapper, UserAccountMapper,\nLocationMapper, SpecialtyMapper,\nServiceTypeMapper, ResourceMapper,\nAvailabilityMapper, TimeSlotMapper,\nReferralMapper, WaitingListMapper,\nClinicalRecordMapper, ConsultationMapper,\nDiagnosisMapper, ActivityLogMapper" as OtherMappers <<16 classes>>
+  class SchemaInstaller {
+    + {static} SCHEMA_VERSION : int
+    + ensureSchema() : Result
+  }
+  class Seeder {
+    + {static} initialize(db : Database) : Outcome
+    + {static} addClinicAdministrator(db : Database, username : String) : boolean
+  }
+  class PersistenceException
 }
-class Referrals {
-  --
-  + makeReferral(p : Patient, hp : HealthcareProfessional) : Referral
-  + nextReferralNumber() : String
-}
-class TimeSlots {
-  --
-  + find(slotId : String) : TimeSlot
-}
-class ServiceTypes {
-  --
-  + find(serviceTypeId : String) : ServiceType
-}
-class HealthcareProfessionals {
-  --
-  + find(licenceNumber : String) : HealthcareProfessional
-}
-class MedicalSpecialties {
-  --
-  + find(code : String) : MedicalSpecialty
-}
-class Medication {
-  - din : String
-  - name : String
-  - strength : String
-  - form : String
-  --
-}
-class ActivityLogEntry {
-  - timestamp : DateTime
-  - action : String
-  - recordType : String
-  --
-  + <<create>> ActivityLogEntry(timestamp : DateTime, action : String, recordType : String, u : UserAccount)
-  + <<create>> ActivityLogEntry(timestamp : DateTime, action : String, recordType : String, u : UserAccount, p : Patient)
-}
-class Patient {
-  - patientId : PatientID
-  - dateOfBirth : Date
-  - address : Address
-  --
-  + getSummary() : String
-  + getClinicalRecord() : ClinicalRecord
-  + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
-  + addReferral(r : Referral)
-}
-class Appointment {
-  - appointmentNumber : String [0..1]
-  - date : Date [0..1]
-  - startTime : Time [0..1]
-  - status : AppointmentStatus
-  - arrivalTime : Time [0..1]
-  - preferredTimeFrame : String
-  --
-  + <<create>> Appointment(p : Patient, u : UserAccount)
-  + setStatus(s : AppointmentStatus)
-  + setServiceType(st : ServiceType)
-  + setPreferredTimeFrame(fromDate : Date, toDate : Date)
-  + setPreferredTimeFrame(timeFrame : String)
-  + selectSlot(ts : TimeSlot) : Boolean
-  + confirm(n : String)
-  + getPatient() : Patient
-  + isScheduledWith(hp : HealthcareProfessional) : Boolean
-  + isArrived() : Boolean
-  - clearSelection()
-  - setTimeSlot(ts : TimeSlot)
-  - setProfessional(hp : HealthcareProfessional)
-  - setDate(d : Date)
-  - setStartTime(t : Time)
-  - setReferral(r : Referral)
-  - addResource(R : Resource)
-  - setAppointmentNumber(n : String)
-}
-class Referral {
-  - referralNumber : String
-  - dateIssued : Date
-  - clinicalReason : String
-  - priority : Priority
-  - status : ReferralStatus
-  --
-  + <<create>> Referral(p : Patient, hp : HealthcareProfessional)
-  + setStatus(s : ReferralStatus)
-  + setRequestedSpecialty(ms : MedicalSpecialty)
-  + setRequestedProfessional(hp : HealthcareProfessional)
-  + setClinicalReason(reason : String)
-  + setPriority(priority : Priority)
-  + isComplete() : Boolean
-  + submit(n : String)
-  + getPatient() : Patient
-  + addAppointment(a : Appointment)
-  + removeAppointment(a : Appointment)
-  - setDateIssued(d : Date)
-  - setReferralNumber(n : String)
-}
-class TimeSlot {
-  - slotId : String
-  - date : Date
-  - startTime : Time
-  - endTime : Time
-  - isAvailable : Boolean
-  --
-  + isBookable(st : ServiceType, a : Appointment) : Boolean
-  + getProfessional() : HealthcareProfessional
-  + getDate() : Date
-  + getStartTime() : Time
-  + setAvailable(b : Boolean)
-  + setOccupant(a : Appointment [0..1])
-  + getOffer() : WaitingListEntry [0..1]
-  + clearOffer()
-}
-class ServiceType {
-  - serviceTypeId : String
-  - name : String
-  - durationMinutes : Integer
-  - requiresReferral : Boolean
-  --
-  + getProviders() : HealthcareProfessional [*]
-  + getRequirements() : ResourceRequirement [*]
-  + getSpecialty() : MedicalSpecialty [0..1]
-  + getDurationMinutes() : Integer
-  + requiresReferral() : Boolean
-}
-class HealthcareProfessional {
-  - licenceNumber : String
-  - profession : String
-  --
-  + getBookableSlots(fromDate : Date, toDate : Date, st : ServiceType, a : Appointment) : TimeSlot [*]
-  + hasAvailableSlot(timeFrame : String) : Boolean
-  + provides(st : ServiceType) : Boolean
-  + practisesAtClinic() : Boolean
-}
-class MedicalSpecialty {
-  - code : String
-  - name : String
-  --
-  + getClinicProfessionals() : HealthcareProfessional [*]
-}
-class UserAccount {
-  - username : String
-  - role : Role
-  --
-  + hasClinicalAccess() : Boolean
-  + canIssueReferrals() : Boolean
-  + getProfessional() : HealthcareProfessional [0..1]
-}
-abstract class Person {
-  # firstName : String
-  # lastName : String
-  # phone : PhoneNumber
-  --
-}
-class ClinicalRecord {
-  - recordNumber : String
-  - dateOpened : Date
-  --
-  + startConsultation(a : Appointment) : Consultation
-  + getHistory() : Consultation [*]
-}
-class Consultation {
-  - date : Date
-  - startTime : Time
-  - endTime : Time
-  - observations : String
-  - treatmentRecommendations : String
-  - followUpRequirements : String
-  --
-  + <<create>> Consultation(a : Appointment)
-  + setObservations(observations : String)
-  + setTreatmentRecommendations(treatment : String)
-  + setFollowUpRequirements(followUp : String)
-  + addDiagnosis(code : String, description : String)
-  + addPrescriptionItem(m : Medication, dosage : String, frequency : String, duration : String, quantity : Integer)
-  + addFollowUp(fa : Appointment)
-  + getPatient() : Patient
-  + end() : Boolean
-  - setDate(d : Date)
-  - setStartTime(t : Time)
-  - setEndTime(t : Time)
-  - hasClinicalEntry() : Boolean
-  - getPrescription() : Prescription [0..1]
-  - setPrescription(pr : Prescription)
-}
-class Diagnosis {
-  - code : String
-  - description : String
-  --
-  + <<create>> Diagnosis(code : String, description : String)
-}
-class Prescription {
-  - dateIssued : Date
-  --
-  + <<create>> Prescription(dateIssued : Date)
-  + addLineItem(m : Medication, dosage : String, frequency : String, duration : String, quantity : Integer)
-}
-class PrescriptionLineItem {
-  - dosage : String
-  - frequency : String
-  - duration : String
-  - quantity : Integer
-  --
-  + <<create>> PrescriptionLineItem(m : Medication, dosage : String, frequency : String, duration : String, quantity : Integer)
-}
-class WaitingListEntry {
-  - dateRequested : DateTime
-  - reason : String
-  - priority : Priority
-  - status : WaitlistStatus
-  --
-  + concerns(p : Patient) : Boolean
-  + accept(a : Appointment)
-  - setOfferedSlot(ts : TimeSlot [0..1])
-  - setAppointment(a : Appointment)
-  - setStatus(s : WaitlistStatus)
-}
-class ResourceRequirement {
-  - quantityNeeded : Integer
-  --
-  + getResource() : Resource
-  + getQuantityNeeded() : Integer
-}
-class Resource {
-  - name : String
-  - type : ResourceType
-  - quantity : Integer
-  --
-  + hasCapacity(ts : TimeSlot, q : Integer, a : Appointment) : Boolean
-  + allocate(a : Appointment)
-  + deallocate(a : Appointment)
-  - quantityInUse(ts : TimeSlot, a : Appointment) : Integer
-}
-class ClinicLocation {
-  - name : String
-  - address : Address
-  --
-}
-Console "1" --> "1\nmedications" Medications
-Console "1" --> "1\nactivityLog" ActivityLog
-Console "1" --> "1\npatients" Patients
-Console "1" --> "1\nappointments" Appointments
-Console "1" --> "1\nreferrals" Referrals
-Console "1" --> "1\ntimeSlots" TimeSlots
-Console "1" --> "1\nserviceTypes" ServiceTypes
-Console "1" --> "1\nprofessionals" HealthcareProfessionals
-Console "1" --> "1\nspecialties" MedicalSpecialties
-Medications "1" o--> "*\nmedications" Medication
-ActivityLog "1" *--> "*\nentries" ActivityLogEntry
+
+' ======================= associations (from Java fields) =======================
+Menu "1" --> "1\nconsole" Console
+
+Console "1" --> "1\ndb" Database
+Console "1" --> "1\nmappers" Mappers
+Console "1" --> "1\nloader" DataLoader
+Console "1" --> "1\nreg" Registries
+Console "1" --> "1\ncalendarGateway" CalendarGateway
+Console ..> IcsCalendarGateway : <<create>> default
+Console ..> CalendarExport : <<create>>
+Console ..> FreedSlot : <<create>>
+Console ..> ImportReport : <<create>>
+Console ..> Preview : <<create>>
+Console ..> ReferralView : <<create>>
+Console ..> ExternalReferral
+Console ..> CsvFile : <<use>>
+Console ..> CalendarExportSelection
+ReferralWarning --|> DomainException
+ReferralWarning "1" --> "*\nactiveReferrals" ReferralView
+
+Registries "1" *--> "1" Patients
+Registries "1" *--> "1" HealthcareProfessionals
+Registries "1" *--> "1" Appointments
+Registries "1" *--> "1" Referrals
+Registries "1" *--> "1" TimeSlots
+Registries "1" *--> "1" ServiceTypes
+Registries "1" *--> "1" MedicalSpecialties
+Registries "1" *--> "1" ClinicLocations
+Registries "1" *--> "1" Resources
+Registries "1" *--> "1" UserAccounts
+Registries "1" *--> "1" WaitingList
+Registries "1" *--> "1" ActivityLog
+
 Patients "1" o--> "*\npatients" Patient
-Appointments "1" *--> "*\nappointments" Appointment
-Referrals "1" *--> "*\nreferrals" Referral
-TimeSlots "1" o--> "*\nslots" TimeSlot
+HealthcareProfessionals "1" o--> "*\nprofessionals\n*\nexternals" HealthcareProfessional
+Appointments "1" o--> "*\nappointments" Appointment
+Referrals "1" o--> "*\nreferrals" Referral
+TimeSlots "1" o--> "*\ntimeSlots" TimeSlot
 ServiceTypes "1" o--> "*\nserviceTypes" ServiceType
-HealthcareProfessionals "1" o--> "*\nprofessionals" HealthcareProfessional
 MedicalSpecialties "1" o--> "*\nspecialties" MedicalSpecialty
-ActivityLogEntry "*" --> "1\nperformedBy" UserAccount : Performed-by
-UserAccount "0..1" --> "1\nperson" Person : Identifies
-Patient "1" --> "1\nclinicalRecord" ClinicalRecord : Has
-ClinicalRecord "1" *--> "*\nconsultations" Consultation : Contains
-Consultation "1" *--> "*\ndiagnoses" Diagnosis : Records
-Consultation "1" --> "0..1\nprescription" Prescription : Issues
-Prescription "1" *--> "1..*\nlineItems" PrescriptionLineItem : Contains
-PrescriptionLineItem "*" --> "1\nmedication" Medication : Prescribes
-Appointment "0..1\noccupant" <--> "0..1\ntimeSlot" TimeSlot : Occupies
-Appointment "*" --> "1\nserviceType" ServiceType : Is-for
-Appointment "*" --> "0..1\nprofessional" HealthcareProfessional : Scheduled-with
-TimeSlot "0..1\nofferedSlot" <--> "0..1\noffer" WaitingListEntry : Is-offered
-ServiceType "1" *--> "*\nrequirements" ResourceRequirement : Requires
-ResourceRequirement "*" --> "1\nresource" Resource
-HealthcareProfessional "*" --> "0..*\nlocations" ClinicLocation : Practises-at
-Referral "*" --> "0..1\nrequestedSpecialty" MedicalSpecialty : Requests-specialty
-Console -[norank]-> "0..1\ncurrentUser" UserAccount
-Console -[norank]-> "0..1\ncurrentAppointment" Appointment
-Console -[norank]-> "0..1\ncurrentConsultation" Consultation
-Console -[norank]-> "0..1\ncurrentReferral" Referral
-Person <|-[norank]- Patient
-Person <|-[norank]- HealthcareProfessional
-ActivityLogEntry "*" -[norank]-> "0..1\npatient" Patient : Concerns
-MedicalSpecialty "0..*" -[norank]-> "*\nprofessionals" HealthcareProfessional : Specializes-in
-HealthcareProfessional "1\nprofessional" <-[norank]-> "*\nslots" TimeSlot : Available-during
-HealthcareProfessional "*\nproviders" <-[norank]-> "*\nservices" ServiceType : Provides
-Appointment "*" -[norank]-> "1\npatient" Patient : Booked-for
-Appointment "*" -[norank]-> "1\nbookedBy" UserAccount : Booked-by
-Appointment "*\nallocatedTo" <-[norank]-> "*\nresources" Resource : Is-allocated
-ServiceType "*" -[norank]-> "0..1\nspecialty" MedicalSpecialty : Belongs-to
-WaitingListEntry "*" -[norank]-> "1\npatient" Patient : Concerns
-WaitingListEntry "0..1" -[norank]-> "0..1\nappointment" Appointment : Results-in
-Referral "*\nreferrals" <-[norank]-> "1\npatient" Patient : Concerns
-Referral "*" -[norank]-> "1\nissuedBy" HealthcareProfessional : Issued-by
-Referral "*" -[norank]-> "0..1\nrequestedProfessional" HealthcareProfessional : Requests-professional
-Referral "0..1\nreferral" <-[norank]-> "*\nappointments" Appointment : Results-in
-Consultation "0..1" -[norank]-> "1\nappointment" Appointment : Conducted-during
-Consultation "0..1" -[norank]-> "*\nfollowUps" Appointment : Requests-follow-up
-Console .[norank].> Patient
-Console .[norank].> HealthcareProfessional
-Console .[norank].> ServiceType
-Console .[norank].> MedicalSpecialty
-Console .[norank].> ClinicalRecord
-Referrals .[norank].> Patient
-TimeSlot .[norank].> ServiceType
-TimeSlot .[norank].> ResourceRequirement
-TimeSlot .[norank].> Resource
-Appointment .[norank].> ResourceRequirement
-Appointment .[norank].> WaitingListEntry
-Console .[norank].> Appointment
-note as N1
-  <b>Partial design class diagram, UC1-UC3</b>
-  Derived from the 18 interaction diagrams (CO1-CO5, CO4a, CO7-CO18).
-  Navigable association end with role name = attribute visibility
-  (Lecture 13); Console also lists its references as attributes.
-  Dashed arrow = parameter/local visibility (dependency).
-  <<create>> = constructor for a create(...) message.
-  Messages to a multiobject (find, add, getAll) go to the
-  collection held through the association with that role name.
-  Types and enumerations are those of the domain model:
-  PatientID, Address, PhoneNumber, Date, Time, DateTime,
-  SearchCriteria, Role, Priority, AppointmentStatus,
-  ReferralStatus, WaitlistStatus, ResourceType.
-  slotId and serviceTypeId are design-level identifiers.
-end note
+ClinicLocations "1" o--> "*\nlocations" ClinicLocation
+Resources "1" o--> "*\nresources" Resource
+UserAccounts "1" o--> "*\naccounts" UserAccount
+WaitingList "1" o--> "*\nentries" WaitingListEntry
+ActivityLog "1" *--> "*\nentries" ActivityLogEntry
 
+DomainObject <|-- Person
+Person <|-- Patient
+Person <|-- AdministrativeStaff
+Person <|-- HealthcareProfessional
+DomainObject <|-- UserAccount
+DomainObject <|-- ClinicLocation
+DomainObject <|-- MedicalSpecialty
+DomainObject <|-- ServiceType
+DomainObject <|-- Availability
+DomainObject <|-- TimeSlot
+DomainObject <|-- Appointment
+DomainObject <|-- Referral
+DomainObject <|-- ClinicalRecord
+DomainObject <|-- Consultation
+DomainObject <|-- Diagnosis
+DomainObject <|-- WaitingListEntry
+DomainObject <|-- Resource
+
+UserAccount "0..1" --> "1\nperson" Person
+UserAccount ..> Role
+
+HealthcareProfessional "*" --> "*\nspecialties" MedicalSpecialty
+HealthcareProfessional "*" --> "*\nlocations" ClinicLocation
+HealthcareProfessional "1\nprofessional" <--> "*\navailabilities" Availability
+HealthcareProfessional "1\nprofessional" <--> "*\ntimeSlots" TimeSlot
+Availability "*" --> "1\nlocation" ClinicLocation
+Availability --> Repetition
+TimeSlot "*" --> "1\nlocation" ClinicLocation
+TimeSlot "*" --> "0..1\navailability" Availability
+TimeSlot "0..1\ntimeSlot" <--> "0..1\noccupant" Appointment
+TimeSlot "0..1\nofferedSlot" <--> "0..1\noffer" WaitingListEntry
+
+ServiceType "*" --> "0..1\nspecialty" MedicalSpecialty
+ServiceType "*" --> "*\nproviders" HealthcareProfessional
+ServiceType "1" *--> "*\nrequirements" ResourceRequirement
+ResourceRequirement "*" --> "1\nresource" Resource
+Resource "*" --> "0..1\nlocation" ClinicLocation
+Resource --> ResourceType
+Resource "*\nresources" <--> "*\nallocated" Appointment
+
+Appointment "*" --> "1\npatient" Patient
+Appointment "*" --> "1\nbookedBy" UserAccount
+Appointment "*" --> "1\nserviceType" ServiceType
+Appointment "*" --> "0..1\nprofessional" HealthcareProfessional
+Appointment "*\nappointments" <--> "0..1\nreferral" Referral
+Appointment --> AppointmentStatus
+
+Patient "1\npatient" <--> "*\nreferrals" Referral
+Referral "*" --> "1\nissuedBy" HealthcareProfessional
+Referral "*" --> "0..1\nrequestedProfessional" HealthcareProfessional
+Referral "*" --> "0..1\nrequestedSpecialty" MedicalSpecialty
+Referral "*" --> "0..1\nrecordedBy" UserAccount
+Referral --> ReferralStatus
+Referral --> Priority
+
+Patient "1\npatient" <--> "0..1\nclinicalRecord" ClinicalRecord
+ClinicalRecord "1\nclinicalRecord" *--> "*\nconsultations" Consultation
+Consultation "1\nconsultation" *--> "*\ndiagnoses" Diagnosis
+Consultation "0..1\nconsultation" <--> "1\nappointment" Appointment
+Consultation "0..1\nfollowUpOf" <--> "*\nfollowUps" Appointment
+
+WaitingListEntry "*" --> "1\npatient" Patient
+WaitingListEntry "*" --> "1\naddedBy" UserAccount
+WaitingListEntry "*" --> "0..1\nrequestedProfessional" HealthcareProfessional
+WaitingListEntry "*" --> "0..1\nrequestedSpecialty" MedicalSpecialty
+WaitingListEntry "*" --> "0..1\nrequestedServiceType" ServiceType
+WaitingListEntry "0..1" --> "0..1\nappointment" Appointment
+WaitingListEntry --> WLStatus
+
+ActivityLogEntry "*" --> "1\nperformedBy" UserAccount
+ActivityLogEntry "*" --> "0..1\nconcerns" Patient
+
+CalendarExportSelection --> ReferralType
+
+IcsCalendarGateway ..|> CalendarGateway
+IcsCalendarGateway "1" --> "1\nwriter" IcsWriter
+CalendarGateway ..> CalendarEvent
+IcsCalendarGateway ..> CalendarExportException : <<throws>>
+
+DataLoader "1" --> "1\ndb" Database
+DataLoader "1" --> "1\nm" Mappers
+DataLoader ..> Registries : <<create>>
+Mappers "1" *--> "17" Mapper
+Mapper "*" --> "1\ndb" Database
+Mapper <|-- AppointmentMapper
+Mapper <|-- OtherMappers
+Mapper ..> DomainObject : maps rows to/from
+AppointmentMapper ..> CalendarEvent : <<create>>
+AppointmentMapper ..> CalendarExportSelection
+Seeder "1" --> "1\nm" Mappers
+Seeder ..> SchemaInstaller : <<create>>
+SchemaInstaller "1" --> "1\ndb" Database
+Database ..> PersistenceException : <<throws>>
+Menu ..> Database : opens
+Menu ..> Seeder : initialize
+
+note top of Console
+  Facade controller for every system operation of the SSDs.
+  Each operation checks currentUser.role() first, then changes
+  the domain objects and saves them through the mappers inside
+  one Database transaction. No SQL is written in the controller
+  or in ats.domain (ats.domain imports no java.sql or persistence type).
+end note
+note bottom of CalendarGateway
+  Gateway: the controller depends only on this interface.
+  IcsCalendarGateway writes an RFC 5545 .ics file (own IcsWriter,
+  no external library). One-way file export, no live calendar link.
+end note
+note bottom of DomainObject
+  dbId = SQLite surrogate key (id INTEGER PRIMARY KEY), assigned by the
+  mapper on insert. Business identifiers are separate attributes:
+  patientId, HealthcareProfessional.id, appointmentNumber, referralNumber,
+  TimeSlot.id, ServiceType.id, recordNumber, employeeId, username.
+end note
 @enduml

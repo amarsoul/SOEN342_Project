@@ -1,0 +1,41 @@
+@startuml CO13-endConsultation-Iteration-III
+' Iteration III design of CO13, as implemented in Console.endConsultation(String) and
+' Consultation.end(LocalTime, String). CO13-endConsultation.puml is the Iteration II design (kept).
+hide footbox
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+skinparam ParticipantPadding 8
+skinparam noteBorderThickness 0.5
+title CO13: endConsultation(additionalNotes) - UC2 Record Consultation (Iteration III)
+participant "__:Console__" as Console
+participant "__c:Consultation__" as c
+participant "__a:Appointment__" as a
+participant "__:ActivityLog__" as ActivityLog
+participant "__:Database__" as DB
+participant "__:ConsultationMapper__" as CM
+participant "__:AppointmentMapper__" as AM
+participant "__:ActivityLogMapper__" as LM
+[-> Console : endConsultation(additionalNotes)
+note left of Console : By Controller
+Console -> c : checkCanEnd()
+note right of c : By Expert: underway and hasClinicalEntry()\n(observations, treatment, follow-up or a Diagnosis);\notherwise DomainException, nothing changes
+Console -> c : a := getAppointment()
+Console -> a : getStatus()
+note right of a : must still be ARRIVED
+Console -> c : end := endTimeFor(now)
+Console -> ActivityLog : log := newEntry(u, "record consultation", "Consultation", p)
+Console -> DB : inTransaction(work)
+activate DB
+DB -> CM : end(c, end)
+DB -> AM : markCompleted(a, notes)
+DB -> LM : insert(log)
+DB --> Console : committed (all three or none)
+deactivate DB
+Console -> c : end(end, notes)
+c -> a : complete(notes)
+note right of a : status := COMPLETED;\nadditionalNotes := notes if not blank
+Console -> ActivityLog : add(log)
+[<-- Console : consultation summary
+@enduml

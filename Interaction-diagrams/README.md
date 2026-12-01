@@ -1,5 +1,7 @@
 # Interaction Diagrams (Iteration II)
 
+> **Iteration III status.** These diagrams are the Iteration II design of the in-memory proof of concept. In Iteration III the same domain objects are kept, and each system operation that changes data also saves the changes through the `ats.persistence` mappers inside one database transaction (see `Class-diagram/Views/DCD-Persistence-Gateway-Iteration-III.puml`). CO11 addPrescriptionItem is superseded: prescriptions are excluded by p03.iter3.pdf. CO13 has an Iteration III version with the `additionalNotes` parameter. The Iteration III design class diagram is `Class-diagram/Design-class-diagram.puml`.
+
 This folder holds the UML sequence diagrams (interaction diagrams) for the three critical use cases from Iteration I: UC1 Book Appointment, UC2 Record Consultation and UC3 Issue Referral. There is one diagram per operation contract, following the course method:
 
 Use case → SSD → system operation → operation contract → **interaction diagram** → design class diagram.
@@ -20,9 +22,9 @@ Each diagram starts where its SSD message enters the system. The system operatio
 | UC2 | CO8 recordObservations | `UC2/CO8-recordObservations` |
 | UC2 | CO9 addDiagnosis | `UC2/CO9-addDiagnosis` |
 | UC2 | CO10 recordRecommendations | `UC2/CO10-recordRecommendations` |
-| UC2 | CO11 addPrescriptionItem | `UC2/CO11-addPrescriptionItem` |
+| UC2 | CO11 addPrescriptionItem (**superseded in Iteration III**, prescriptions excluded) | `UC2/CO11-addPrescriptionItem` |
 | UC2 | CO12 requestFollowUp | `UC2/CO12-requestFollowUp` |
-| UC2 | CO13 endConsultation | `UC2/CO13-endConsultation` |
+| UC2 | CO13 endConsultation | `UC2/CO13-endConsultation` (Iteration II); `UC2/CO13-endConsultation-Iteration-III` (Iteration III, with additionalNotes and the database transaction) |
 | UC3 | CO14 startReferral | `UC3/CO14-startReferral` |
 | UC3 | CO15 setRequestedSpecialty | `UC3/CO15-setRequestedSpecialty` |
 | UC3 | CO16 setRequestedProfessional (optional, extension 3a) | `UC3/CO16-setRequestedProfessional` |

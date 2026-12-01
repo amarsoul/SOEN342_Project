@@ -1,4 +1,6 @@
 @startuml DCD-UC1-view
+' HISTORICAL Iteration II view (subset of Class-diagram/Iteration-II/Design-class-diagram-Iteration-II.puml).
+' Not maintained in Iteration III; see the DCD-*-Iteration-III.puml views.
 hide circle
 hide empty members
 skinparam classAttributeIconSize 0
@@ -9,7 +11,7 @@ skinparam classFontStyle bold
 skinparam ArrowFontSize 11
 skinparam nodesep 60
 skinparam ranksep 70
-title Partial Design Class Diagram - UC1 Book Appointment view (subset of the integrated diagram)
+title HISTORICAL (Iteration II, superseded): Partial Design Class Diagram - UC1 Book Appointment view\nKept for traceability; the Iteration III design is Class-diagram/Design-class-diagram.puml and DCD-*-Iteration-III views
 
 class Console {
   - patients : Patients

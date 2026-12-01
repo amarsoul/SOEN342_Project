@@ -1,0 +1,240 @@
+@startuml DCD-Clinical-Referrals-Iteration-III
+' GENERATED view of Class-diagram/Design-class-diagram.puml (the authoritative, integrated DCD).
+' Class blocks and relationships are copied from it; classes shown with a name only are context
+' from other views. Do not edit by hand: change the integrated diagram, then regenerate.
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classFontStyle bold
+skinparam ArrowFontSize 10
+skinparam packageStyle folder
+skinparam nodesep 45
+skinparam ranksep 60
+title Design Class Diagram (Iteration III) - View: Consultations and Referrals\n(UC2 Record Consultation without prescriptions, UC3 Issue Referral, Record External Referral, View Referrals)
+
+package "ats.controller" {
+  class Console <<facade controller>> {
+      + {static} DEFAULT_CALENDAR_FILE : String
+      - currentUser : UserAccount
+      - currentConsultation : Consultation [0..1]
+      - currentReferral : Referral [0..1]
+      --
+      + {static} open(db : Database, username : String) : Console
+      .. UC2 Record Consultation ..
+      + startConsultation(appointmentNumber : String) : String
+      + recordObservations(observations : String)
+      + addDiagnosis(code : String, description : String) : Diagnosis
+      + recordRecommendations(treatment : String, followUp : String)
+      + requestFollowUp(serviceTypeId : String, preferredTimeFrame : String) : Appointment
+      + endConsultation(additionalNotes : String) : String
+      + viewConsultation(appointmentNumber : String) : String
+      .. UC3 Issue Referral / external referral ..
+      + startReferral(patientId : String) : String
+      + setRequestedSpecialty(specialty : String) : List<HealthcareProfessional>
+      + setRequestedProfessional(professionalId : String) : HealthcareProfessional
+      + enterReferralDetails(clinicalReason : String, priority : Priority)
+      + submitReferral(submitDespiteActiveReferral : boolean) : String
+      + cancelReferral()
+      + recordExternalReferral(form : ExternalReferral) : String
+      + getReferralsOf(patientId : String) : List<ReferralView>
+    }
+  class ReferralView <<record>> {
+      referralNumber, patientId, request, referredBy : String
+      priority : Priority
+      status : ReferralStatus
+      referredByExternalPhysician : boolean
+      clinicalReason : String [0..1]
+      ~ {static} of(r : Referral, withClinicalReason : boolean) : ReferralView
+      + showsClinicalReason() : boolean
+    }
+  class ReferralWarning {
+      - activeReferrals : List<ReferralView>
+    }
+  class "Console.ExternalReferral" as ExternalReferral <<record>> {
+      patientId, licenceNumber, physicianFirstName,
+      physicianLastName, practiceAddress, specialty,
+      professionalId, clinicalReason : String
+      priority : Priority
+      dateIssued : LocalDate
+    }
+}
+package "ats.domain" {
+  class Patient {
+      - patientId : String {unique}
+      - dateOfBirth : LocalDate [0..1]
+      - insuranceNumber : String [0..1]
+      + addReferral(r : Referral)
+      + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
+      + matches(criteria : String) : boolean
+    }
+  class ClinicalRecord {
+      - recordNumber : String {unique}
+      - dateOpened : LocalDate
+      + newConsultation(a : Appointment, d : LocalDate, start : LocalTime) : Consultation
+      + getHistory() : List<Consultation>
+    }
+  class Consultation {
+      - date : LocalDate
+      - startTime : LocalTime
+      - endTime : LocalTime [0..1]
+      - observations : String [0..1]
+      - treatmentRecommendations : String [0..1]
+      - followUpRequirements : String [0..1]
+      + newDiagnosis(code : String, description : String) : Diagnosis
+      + addFollowUp(a : Appointment)
+      + hasClinicalEntry() : boolean
+      + isUnderway() : boolean
+      + end(end : LocalTime, additionalNotes : String)
+    }
+  class Diagnosis {
+      - code : String
+      - description : String
+    }
+  class Appointment {
+      - appointmentNumber : String [0..1] {unique}
+      - status : AppointmentStatus
+      - date : LocalDate [0..1]
+      - startTime : LocalTime [0..1]
+      - endTime : LocalTime [0..1]
+      - preferredTimeFrame : String [0..1]
+      - arrivalTime : LocalDateTime [0..1]
+      - additionalNotes : String [0..1]
+      + specifyService(st : ServiceType, from : LocalDate, to : LocalDate)
+      + selectSlot(ts : TimeSlot) : boolean
+      + rejectionReason(ts : TimeSlot) : String
+      + confirm(number : String)
+      + reject()
+      + cancel() : TimeSlot [0..1]
+      + moveTo(ts : TimeSlot) : TimeSlot
+      + arrive(time : LocalDateTime)
+      + isActive() : boolean
+      + isPendingRequest() : boolean
+      + {static} followUp(p, requestedBy, st, timeFrame, c : Consultation) : Appointment
+    }
+  class Referral {
+      - referralNumber : String [0..1] {unique}
+      - dateIssued : LocalDate
+      - clinicalReason : String [0..1]
+      - status : ReferralStatus
+      - priority : Priority [0..1]
+      + {static} draft(p : Patient, issuedBy : HealthcareProfessional, d : LocalDate) : Referral
+      + {static} received(p, physician, recordedBy, ms, hp, reason, priority, d) : Referral
+      + enterDetails(reason : String, p : Priority)
+      + submit(number : String)
+      + isValidFor(ms : MedicalSpecialty, hp : HealthcareProfessional) : boolean
+      + markScheduled()
+      + isActive() : boolean
+    }
+  enum ReferralStatus {
+      DRAFT
+      OPEN
+      SCHEDULED
+      COMPLETED
+      CANCELLED
+    }
+  enum Priority {
+      URGENT
+      HIGH
+      ROUTINE
+    }
+  class HealthcareProfessional {
+      - id : String {unique}
+      - licenceNumber : String [0..1]
+      - profession : String
+      - external : boolean
+      - practiceAddress : String [0..1]
+      + practisesAtClinic() : boolean
+      + practisesAt(cl : ClinicLocation) : boolean
+      + specializesIn(ms : MedicalSpecialty) : boolean
+      + provides(st : ServiceType) : boolean
+      + getMainSpecialty() : MedicalSpecialty
+      + createAvailability() : Availability
+      + getBookableSlots(from : LocalDate, to : LocalDate, st : ServiceType, booking : Appointment) : List<TimeSlot>
+      + overlapsExistingSlot(p : SlotPeriod) : boolean
+      + {static} externalPhysician(id, licence, first, last, address : String) : HealthcareProfessional
+    }
+  class MedicalSpecialty {
+      - name : String {unique}
+      - code : String [0..1]
+    }
+  class UserAccount {
+      - username : String {unique}
+      - role : String
+      + role() : Role
+      + hasClinicalAccess() : boolean
+    }
+  enum Role {
+      PATIENT
+      ADMINISTRATIVE_STAFF
+      HEALTHCARE_PROFESSIONAL
+      CLINIC_ADMINISTRATOR
+      + isAdministrative() : boolean
+    }
+  abstract class Person {
+      - firstName : String
+      - lastName : String
+      - phone : String [0..1]
+      + getFullName() : String
+    }
+  class AdministrativeStaff {
+      - employeeId : String {unique}
+    }
+  class Referrals {
+      + nextReferralNumber(n : int) : String
+      + similarActive(draft : Referral) : List<Referral>
+    }
+  class ActivityLogEntry <<record>> {
+      timestamp : LocalDateTime
+      action : String
+      recordType : String
+    }
+  class ActivityLog {
+      + record(by : UserAccount, action : String, recordType : String, concerns : Patient)
+    }
+  class DomainException
+  class ServiceType
+  class TimeSlot
+}
+
+' relationships (copied)
+Console ..> ReferralView : <<create>>
+Console ..> ExternalReferral
+ReferralWarning --|> DomainException
+ReferralWarning "1" --> "*\nactiveReferrals" ReferralView
+Referrals "1" o--> "*\nreferrals" Referral
+ActivityLog "1" *--> "*\nentries" ActivityLogEntry
+Person <|-- Patient
+Person <|-- AdministrativeStaff
+Person <|-- HealthcareProfessional
+UserAccount "0..1" --> "1\nperson" Person
+UserAccount ..> Role
+HealthcareProfessional "*" --> "*\nspecialties" MedicalSpecialty
+HealthcareProfessional "1\nprofessional" <--> "*\ntimeSlots" TimeSlot
+TimeSlot "0..1\ntimeSlot" <--> "0..1\noccupant" Appointment
+ServiceType "*" --> "0..1\nspecialty" MedicalSpecialty
+ServiceType "*" --> "*\nproviders" HealthcareProfessional
+Appointment "*" --> "1\npatient" Patient
+Appointment "*" --> "1\nbookedBy" UserAccount
+Appointment "*" --> "1\nserviceType" ServiceType
+Appointment "*" --> "0..1\nprofessional" HealthcareProfessional
+Appointment "*\nappointments" <--> "0..1\nreferral" Referral
+Patient "1\npatient" <--> "*\nreferrals" Referral
+Referral "*" --> "1\nissuedBy" HealthcareProfessional
+Referral "*" --> "0..1\nrequestedProfessional" HealthcareProfessional
+Referral "*" --> "0..1\nrequestedSpecialty" MedicalSpecialty
+Referral "*" --> "0..1\nrecordedBy" UserAccount
+Referral --> ReferralStatus
+Referral --> Priority
+Patient "1\npatient" <--> "0..1\nclinicalRecord" ClinicalRecord
+ClinicalRecord "1\nclinicalRecord" *--> "*\nconsultations" Consultation
+Consultation "1\nconsultation" *--> "*\ndiagnoses" Diagnosis
+Consultation "0..1\nconsultation" <--> "1\nappointment" Appointment
+Consultation "0..1\nfollowUpOf" <--> "*\nfollowUps" Appointment
+ActivityLogEntry "*" --> "1\nperformedBy" UserAccount
+ActivityLogEntry "*" --> "0..1\nconcerns" Patient
+note "Prescription, PrescriptionLineItem, Medication and Medications\n(Iteration II, CO11 addPrescriptionItem) are excluded by\np03.iter3.pdf: they are not in the code or the schema." as NoRx
+@enduml

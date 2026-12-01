@@ -1,0 +1,376 @@
+@startuml System-Data-Model-Iteration-III
+' Appointment Tracking System - UML System Data Model, Iteration III (final).
+' Source of truth: PoC/resources/schema.sql (23 tables, 11 triggers, 17 named indexes, user_version 1).
+' Notation: one <<table>> class per table; <<PK>> / <<FK>> / <<PK,FK>> columns; [0..1] = nullable
+' column; {unique} = UNIQUE constraint. Each association is one FOREIGN KEY, drawn from the
+' referencing table to the referenced table and labelled with the foreign-key column(s);
+' the multiplicity next to the referencing table is * unless the column is UNIQUE (0..1),
+' the one next to the referenced table is 1 (NOT NULL) or 0..1 (nullable).
+' Every association was checked against PRAGMA foreign_key_list on a database built from
+' schema.sql (validation script check_data_model.py in the Task 8 review package).
+' Regenerate: plantuml -tpng System-Data-Model-Iteration-III.puml
+left to right direction
+hide circle
+hide methods
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam linetype polyline
+skinparam nodesep 45
+skinparam ranksep 60
+skinparam ClassBackgroundColor #F8F8F8
+skinparam ClassBorderColor #181818
+skinparam ClassHeaderBackgroundColor #E2E2F0
+skinparam ArrowColor #181818
+skinparam ArrowFontSize 10
+skinparam PackageBorderColor #888888
+skinparam PackageFontStyle bold
+skinparam NoteBackgroundColor #FEFFDD
+skinparam NoteBorderColor #181818
+
+title System Data Model (SQLite) - Appointment Tracking System, Iteration III\n23 tables: surrogate id primary keys, business identifiers as separate UNIQUE columns
+
+package "People and accounts" {
+  class patients <<table>> {
+    <<PK>> id : INTEGER
+    patient_code : TEXT {unique}
+    first_name : TEXT
+    last_name : TEXT
+    phone : TEXT [0..1]
+    date_of_birth : TEXT [0..1]
+    address : TEXT [0..1]
+    insurance_number : TEXT [0..1] {unique}
+  }
+  class healthcare_professionals <<table>> {
+    <<PK>> id : INTEGER
+    professional_code : TEXT {unique}
+    licence_number : TEXT [0..1] {unique}
+    first_name : TEXT
+    last_name : TEXT
+    phone : TEXT [0..1]
+    profession : TEXT
+    is_external : INTEGER {0, 1}
+    practice_address : TEXT [0..1]
+    {is_external = 1 or practice_address is null}
+  }
+  class administrative_staff <<table>> {
+    <<PK>> id : INTEGER
+    employee_id : TEXT {unique}
+    first_name : TEXT
+    last_name : TEXT
+    phone : TEXT [0..1]
+  }
+  class user_accounts <<table>> {
+    <<PK>> id : INTEGER
+    username : TEXT {unique, NOCASE}
+    role : TEXT {PATIENT, ADMINISTRATIVE_STAFF,\n HEALTHCARE_PROFESSIONAL, CLINIC_ADMINISTRATOR}
+    <<FK>> patient_id : INTEGER [0..1] {unique}
+    <<FK>> professional_id : INTEGER [0..1] {unique}
+    <<FK>> staff_id : INTEGER [0..1] {unique}
+    {exactly one of the three person FKs}
+    {role matches the person FK}
+  }
+}
+
+package "Clinic and specialties" {
+  class clinic_locations <<table>> {
+    <<PK>> id : INTEGER
+    name : TEXT {unique, NOCASE}
+    address : TEXT [0..1]
+    phone : TEXT [0..1]
+  }
+  class medical_specialties <<table>> {
+    <<PK>> id : INTEGER
+    code : TEXT [0..1] {unique}
+    name : TEXT {unique, NOCASE}
+  }
+  class professional_specialties <<table>> {
+    <<PK,FK>> professional_id : INTEGER
+    <<PK,FK>> specialty_id : INTEGER
+    position : INTEGER
+  }
+  class professional_locations <<table>> {
+    <<PK,FK>> professional_id : INTEGER
+    <<PK,FK>> location_id : INTEGER
+  }
+}
+
+package "Services and availability" {
+  class service_types <<table>> {
+    <<PK>> id : INTEGER
+    service_code : TEXT {unique}
+    name : TEXT
+    duration_minutes : INTEGER {> 0}
+    requires_referral : INTEGER {0, 1}
+    <<FK>> specialty_id : INTEGER [0..1]
+  }
+  class service_providers <<table>> {
+    <<PK,FK>> service_type_id : INTEGER
+    <<PK,FK>> professional_id : INTEGER
+  }
+  class availabilities <<table>> {
+    <<PK>> id : INTEGER
+    <<FK>> professional_id : INTEGER
+    <<FK>> location_id : INTEGER
+    from_date : TEXT
+    to_date : TEXT
+    repetition : TEXT {DAILY, WEEKLY, MONTHLY}
+    day_of_month : INTEGER [0..1] {1..31}
+    start_time : TEXT
+    end_time : TEXT
+    slot_duration_minutes : INTEGER {> 0}
+    {from_date <= to_date; start_time < end_time}
+    {MONTHLY requires day_of_month}
+  }
+  class availability_days <<table>> {
+    <<PK,FK>> availability_id : INTEGER
+    <<PK>> day_of_week : INTEGER {1..7}
+  }
+  class time_slots <<table>> {
+    <<PK>> id : INTEGER
+    slot_code : TEXT {unique}
+    <<FK>> professional_id : INTEGER
+    <<FK>> location_id : INTEGER
+    <<FK>> availability_id : INTEGER [0..1]
+    slot_date : TEXT
+    start_time : TEXT
+    end_time : TEXT
+    {unique (id, professional_id)}
+    {start_time < end_time}
+    {no overlap per professional: triggers}
+  }
+}
+
+package "Appointments, referrals and waiting list" {
+  class appointments <<table>> {
+    <<PK>> id : INTEGER
+    appointment_number : TEXT [0..1] {unique}
+    status : TEXT {REQUESTED, CONFIRMED, ARRIVED,\n COMPLETED, CANCELLED, NO_SHOW}
+    <<FK>> patient_id : INTEGER
+    <<FK>> booked_by_user_id : INTEGER
+    <<FK>> service_type_id : INTEGER
+    <<FK>> professional_id : INTEGER [0..1]
+    <<FK>> time_slot_id : INTEGER [0..1] {unique}
+    <<FK>> referral_id : INTEGER [0..1]
+    <<FK>> follow_up_of_consultation_id : INTEGER [0..1]
+    preferred_time_frame : TEXT [0..1]
+    appointment_date : TEXT [0..1]
+    start_time : TEXT [0..1]
+    end_time : TEXT [0..1]
+    arrival_time : TEXT [0..1]
+    additional_notes : TEXT [0..1]
+    {start_time < end_time}
+    {date, start and end all set or all null}
+    {not REQUESTED/CANCELLED => number, professional,\n slot and date set}
+    {CANCELLED => time_slot_id is null}
+    {inside its time slot: triggers}
+  }
+  class referrals <<table>> {
+    <<PK>> id : INTEGER
+    referral_number : TEXT {unique}
+    <<FK>> patient_id : INTEGER
+    <<FK>> issued_by_professional_id : INTEGER
+    <<FK>> recorded_by_user_id : INTEGER [0..1]
+    <<FK>> requested_specialty_id : INTEGER [0..1]
+    <<FK>> requested_professional_id : INTEGER [0..1]
+    clinical_reason : TEXT
+    priority : TEXT {URGENT, HIGH, ROUTINE}
+    status : TEXT {OPEN, SCHEDULED, COMPLETED, CANCELLED}
+    date_issued : TEXT
+    {requested specialty or professional is set}
+  }
+  class waiting_list_entries <<table>> {
+    <<PK>> id : INTEGER
+    <<FK>> patient_id : INTEGER
+    <<FK>> added_by_user_id : INTEGER
+    <<FK>> requested_professional_id : INTEGER [0..1]
+    <<FK>> requested_specialty_id : INTEGER [0..1]
+    <<FK>> requested_service_type_id : INTEGER [0..1]
+    from_date : TEXT [0..1]
+    to_date : TEXT [0..1]
+    reason : TEXT
+    priority : TEXT {URGENT, HIGH, ROUTINE}
+    status : TEXT {WAITING, OFFERED, OFFER_DECLINED,\n SCHEDULED, REMOVED}
+    date_requested : TEXT
+    <<FK>> offered_slot_id : INTEGER [0..1] {unique}
+    <<FK>> resulting_appointment_id : INTEGER [0..1] {unique}
+    {professional, specialty or date range given}
+    {both dates or neither; from_date <= to_date}
+    {OFFERED <=> offered_slot_id set}
+    {SCHEDULED <=> resulting_appointment_id set}
+  }
+}
+
+package "Clinical (no prescriptions)" {
+  class clinical_records <<table>> {
+    <<PK>> id : INTEGER
+    record_number : TEXT {unique}
+    <<FK>> patient_id : INTEGER {unique}
+    date_opened : TEXT
+  }
+  class consultations <<table>> {
+    <<PK>> id : INTEGER
+    <<FK>> appointment_id : INTEGER {unique}
+    <<FK>> clinical_record_id : INTEGER
+    consultation_date : TEXT
+    start_time : TEXT
+    end_time : TEXT [0..1]
+    observations : TEXT [0..1]
+    treatment_recommendations : TEXT [0..1]
+    follow_up_requirements : TEXT [0..1]
+    {end_time null or start_time <= end_time}
+  }
+  class diagnoses <<table>> {
+    <<PK>> id : INTEGER
+    <<FK>> consultation_id : INTEGER
+    code : TEXT
+    description : TEXT
+  }
+}
+
+package "Resources" {
+  class resources <<table>> {
+    <<PK>> id : INTEGER
+    name : TEXT {unique, NOCASE}
+    type : TEXT {ROOM, EQUIPMENT, HUMAN_ROLE}
+    quantity : INTEGER {> 0}
+    <<FK>> location_id : INTEGER [0..1]
+  }
+  class resource_requirements <<table>> {
+    <<PK,FK>> service_type_id : INTEGER
+    <<PK,FK>> resource_id : INTEGER
+    quantity_needed : INTEGER {> 0, <= resources.quantity: trigger}
+  }
+  class appointment_resources <<table>> {
+    <<PK,FK>> appointment_id : INTEGER
+    <<PK,FK>> resource_id : INTEGER
+  }
+}
+
+package "Accountability" {
+  class activity_log_entries <<table>> {
+    <<PK>> id : INTEGER
+    logged_at : TEXT
+    action : TEXT
+    record_type : TEXT
+    <<FK>> performed_by_user_id : INTEGER
+    <<FK>> patient_id : INTEGER [0..1]
+    {append-only: no UPDATE, no DELETE (triggers)}
+  }
+}
+
+' ======================= foreign keys (one line per FOREIGN KEY) =======================
+' ---- accounts
+user_accounts "0..1" --> "0..1" patients : patient_id
+user_accounts "0..1" --> "0..1" healthcare_professionals : professional_id
+user_accounts "0..1" --> "0..1" administrative_staff : staff_id
+
+' ---- specialties, locations, services
+professional_specialties "*" --> "1" healthcare_professionals : professional_id\n{cascade}
+professional_specialties "*" --> "1" medical_specialties : specialty_id
+professional_locations "*" --> "1" healthcare_professionals : professional_id\n{cascade}
+professional_locations "*" --> "1" clinic_locations : location_id
+service_types "*" --> "0..1" medical_specialties : specialty_id
+service_providers "*" --> "1" service_types : service_type_id\n{cascade}
+service_providers "*" --> "1" healthcare_professionals : professional_id\n{cascade}
+
+' ---- availability and slots
+availabilities "*" --> "1" healthcare_professionals : professional_id
+availabilities "*" --> "1" clinic_locations : location_id
+availability_days "*" --> "1" availabilities : availability_id\n{cascade}
+time_slots "*" --> "1" healthcare_professionals : professional_id
+time_slots "*" --> "1" clinic_locations : location_id
+time_slots "*" --> "0..1" availabilities : availability_id
+
+' ---- appointments
+appointments "*" --> "1" patients : patient_id
+appointments "*" --> "1" user_accounts : booked_by_user_id
+appointments "*" --> "1" service_types : service_type_id
+appointments "*" --> "0..1" healthcare_professionals : professional_id
+appointments "0..1" --> "0..1" time_slots : (time_slot_id, professional_id)\n-> (id, professional_id)
+appointments "*" --> "0..1" referrals : referral_id
+appointments "*" --> "0..1" consultations : follow_up_of_consultation_id
+
+' ---- referrals
+referrals "*" --> "1" patients : patient_id
+referrals "*" --> "1" healthcare_professionals : issued_by_professional_id
+referrals "*" --> "0..1" user_accounts : recorded_by_user_id
+referrals "*" --> "0..1" medical_specialties : requested_specialty_id
+referrals "*" --> "0..1" healthcare_professionals : requested_professional_id
+
+' ---- waiting list
+waiting_list_entries "*" --> "1" patients : patient_id
+waiting_list_entries "*" --> "1" user_accounts : added_by_user_id
+waiting_list_entries "*" --> "0..1" healthcare_professionals : requested_professional_id
+waiting_list_entries "*" --> "0..1" medical_specialties : requested_specialty_id
+waiting_list_entries "*" --> "0..1" service_types : requested_service_type_id
+waiting_list_entries "0..1" --> "0..1" time_slots : offered_slot_id
+waiting_list_entries "0..1" --> "0..1" appointments : resulting_appointment_id
+
+' ---- clinical
+clinical_records "0..1" --> "1" patients : patient_id
+consultations "0..1" --> "1" appointments : appointment_id
+consultations "*" --> "1" clinical_records : clinical_record_id
+diagnoses "*" --> "1" consultations : consultation_id\n{cascade}
+
+' ---- resources
+resources "*" --> "0..1" clinic_locations : location_id
+resource_requirements "*" --> "1" service_types : service_type_id\n{cascade}
+resource_requirements "*" --> "1" resources : resource_id
+appointment_resources "*" --> "1" appointments : appointment_id\n{cascade}
+appointment_resources "*" --> "1" resources : resource_id
+
+' ---- activity log
+activity_log_entries "*" --> "1" user_accounts : performed_by_user_id
+activity_log_entries "*" --> "0..1" patients : patient_id
+
+note as Types
+  <b>Types and conventions</b>
+  Dates TEXT 'YYYY-MM-DD' (CHECK date(x) = x), times TEXT 'HH:MM' (CHECK GLOB),
+  date-times TEXT ISO-8601, enums TEXT (Java Enum.name()), booleans INTEGER 0/1.
+  id = surrogate key (DomainObject.dbId); *_code, *_number, employee_id, username,
+  name = business identifiers. {cascade} = ON DELETE CASCADE.
+  Intervals are half-open: [start, end) overlaps [s2, e2) iff start < e2 and s2 < end.
+  time_slots has no is_available column: a slot is free when no appointment row
+  references it (time_slot_id) and no OFFERED waiting list entry holds it.
+end note
+
+note as Rules
+  <b>Scheduling constraints: where each is enforced</b>
+  start < end: CHECK on availabilities, time_slots, appointments (DB).
+  Referring professional exists: referrals.issued_by_professional_id NOT NULL FK (DB).
+  Specialty or professional requested: CHECK on referrals (DB).
+  Appointment inside the professional's slot: composite FK (time_slot_id, professional_id)
+    + the within-slot and occupied-slot triggers (DB).
+  No professional double-booking: UNIQUE appointments.time_slot_id + the slot
+    no-overlap triggers (DB). Appointments without a slot (REQUESTED
+    follow-ups, CANCELLED) have no date or time.
+  Slot inside the availability pattern and slot long enough for the service: application
+    (Availability.computeSlotPeriods, TimeSlot.isBookable).
+  No resource double-booking at booking time: application (Resource.hasCapacity and
+    AppointmentMapper.quantityInUse re-check in the same transaction). The DB only guards
+    later quantity changes (resource triggers).
+  Not persisted (excluded by p03.iter3.pdf): prescriptions, medications, invoices, payments.
+end note
+note as Triggers
+  <b>Triggers (11)</b>
+  trg_time_slots_no_overlap_insert, trg_time_slots_no_overlap_update:
+    no two slots of one professional overlap (half-open).
+  trg_appointments_within_slot_insert, trg_appointments_within_slot_update:
+    an appointment's date and times lie inside the slot it occupies.
+  trg_time_slots_occupied_update: an occupied slot cannot be moved off its appointment.
+  trg_resource_requirements_quantity, trg_resource_requirements_quantity_update:
+    quantity_needed <= resources.quantity.
+  trg_resources_quantity_below_requirement: quantity >= every quantity_needed.
+  trg_resources_quantity_below_allocations: quantity >= what overlapping active
+    (REQUESTED, CONFIRMED, ARRIVED) appointments already use.
+  trg_activity_log_no_update, trg_activity_log_no_delete: log is append-only.
+  <b>Named indexes (17)</b>
+  ix_patients_name, ix_hp_name, ix_service_providers_hp, ix_time_slots_hp_date,
+  ix_referrals_patient, ix_referrals_specialty, ix_appointments_hp_date,
+  ix_appointments_patient_date, ix_appointments_referral, ix_appointments_status,
+  ix_consultations_record, ix_diagnoses_consultation, ix_appointment_resources_resource,
+  ix_wle_status_priority, ix_wle_patient, ix_activity_log_time, ix_activity_log_patient.
+  PRAGMA foreign_keys = ON; PRAGMA user_version = 1 (SchemaInstaller.SCHEMA_VERSION).
+end note
+@enduml

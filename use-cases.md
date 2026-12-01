@@ -4,9 +4,9 @@
 
 | Actor | Type | Goal |
 | --- | --- | --- |
-| Administrative Staff | Primary | Registers patients, requests, books, confirms, reschedules and cancels appointments, registers arrivals, enters referrals from external physicians, handles invoices and payments. Searches availability, makes, imports and exports professionals' availabilities, and manages the waiting list. |
+| Administrative Staff | Primary | Registers patients, requests, books, confirms, reschedules and cancels appointments, registers arrivals, enters referrals from external physicians, handles invoices and payments (billing is excluded in Iteration III). Searches availability, makes, imports and exports professionals' availabilities, manages the waiting list, and (Iteration III) exports appointments to an iCalendar file. |
 | Patient | Primary | Requests appointments (a request is confirmed by Administrative Staff) and requests placement on the waiting list. |
-| Healthcare Professional | Primary | Conducts consultations, records clinical information, issues prescriptions and referrals. |
+| Healthcare Professional | Primary | Conducts consultations, records clinical information, issues prescriptions (excluded in Iteration III) and referrals. |
 | Clinic Administrator | Primary | Manages professionals, clinic locations, predefined resources and the resources each service requires; reviews the activity log. |
 
 External physicians who refer patients do not use the system. When the clinic receives their referral, Administrative Staff record it (*Record External Referral*); staff do not issue the referral themselves. RAMQ claims submission, electronic prescribing to pharmacies and provincial systems are external at this phase and are not part of the system boundary.
@@ -28,11 +28,11 @@ External physicians who refer patients do not use the system. When the clinic re
 | Cancel Appointment | Non-critical | Administrative Staff |
 | Register Patient Arrival | Non-critical | Administrative Staff |
 | Record External Referral | Non-critical | Administrative Staff |
-| Issue Prescription (extends UC2) | Non-critical | Healthcare Professional |
+| Issue Prescription (extends UC2) (**excluded in Iteration III**) | Non-critical | Healthcare Professional |
 | Request Follow-up Appointment (extends UC2) | Non-critical | Healthcare Professional |
 | View Clinical Record | Non-critical | Healthcare Professional |
-| Generate Invoice | Non-critical | Administrative Staff |
-| Register Payment | Non-critical | Administrative Staff |
+| Generate Invoice (**excluded in Iteration III**) | Non-critical | Administrative Staff |
+| Register Payment (**excluded in Iteration III**) | Non-critical | Administrative Staff |
 | Manage Professional Schedule | Non-critical | Administrative Staff |
 | Manage Healthcare Professionals | Non-critical | Clinic Administrator |
 | Manage Clinic Locations | Non-critical | Clinic Administrator |
@@ -49,10 +49,13 @@ External physicians who refer patients do not use the system. When the clinic re
 | Define Service Resource Requirements (Iteration II) | Non-critical | Clinic Administrator |
 | Allocate Resources to Appointment (Iteration II, extends UC1) | Non-critical | (Administrative Staff, through UC1) |
 | Check Resource Availability (Iteration II, extends UC4) | Non-critical | (subfunction) |
+| Export Appointments to iCalendar (.ics) (Iteration III) | Non-critical | Administrative Staff |
 
 The three critical use cases carry the core value of the system (getting a patient in front of the right professional, capturing clinical information, and routing patients between professionals) and the highest risk (scheduling constraints, confidentiality of clinical data, referral rules).
 
 **Iteration II.** Two use cases become critical. UC4 Verify Availability is now also used directly by staff, and every booking depends on it. UC5 Make Availability is the only way, besides CSV import, that professionals get bookable time slots, so without it nothing can be booked. Both are part of the proof of concept. Import and Export CSV are also in the proof of concept, but they are non-critical: they move existing availability data in and out and add no scheduling rules of their own. The waiting list and resource use cases are non-critical in this iteration; as the assignment suggests, their design is left for Iteration III. They are specified below in fully-dressed format. The non-critical use cases have brief scenarios.
+
+**Iteration III.** p03.iter3.pdf removes payments and invoices (Generate Invoice, Register Payment, recording applicable fees), prescriptions (Issue Prescription and UC2 extension 5a) and electronic transfer to RAMQ or pharmacies from the scope. Their text below is kept for traceability and marked as excluded; they are not in the Iteration III use case diagram, design or code. Iteration III adds *Export Appointments to iCalendar (.ics)* and the additional notes recorded when an appointment is closed (UC2 step 7). The Iteration III use case diagram is `Iteration-III/UML/Use-Case-Diagram-Iteration-III.puml`; which use cases the proof of concept implements is in `Iteration-III/UML/README.md`.
 
 **How to read requirements and decisions.** Statements taken from the assignment are written plainly. Statements marked **(G)** are modeling decisions made by our group to fill gaps in the assignment. They are not requirements imposed by the assignment.
 
@@ -113,17 +116,17 @@ The three critical use cases carry the core value of the system (getting a patie
 
 ### Clinical
 
-**Issue Prescription (extends UC2 at extension point Prescription, if medication is needed).** During a consultation, the Healthcare Professional prescribes one or more medications, giving the dosage, frequency, duration and quantity of each. The system records the prescription as part of the consultation. Electronic transmission to pharmacies is external and out of scope.
+**Issue Prescription (extends UC2 at extension point Prescription, if medication is needed). Excluded in Iteration III.** During a consultation, the Healthcare Professional prescribes one or more medications, giving the dosage, frequency, duration and quantity of each. The system records the prescription as part of the consultation. Electronic transmission to pharmacies is external and out of scope.
 
 **Request Follow-up Appointment (extends UC2 at extension point Follow-up, if follow-up is required).** During a consultation, the Healthcare Professional requests a follow-up appointment, giving the service type and a preferred time frame. The system verifies availability and scheduling constraints for that service and time frame, and records the appointment with status Requested, linked to the consultation. (G) No time slot is assigned yet; Administrative Staff assign one and confirm the request through *Confirm Pending Appointment*.
 
-**View Clinical Record.** An authorized Healthcare Professional opens a patient's clinical record to read past consultations, diagnoses and prescriptions. The system checks the user's role before showing clinical information and logs the access. Administrative Staff do not have the same access to clinical information.
+**View Clinical Record.** An authorized Healthcare Professional opens a patient's clinical record to read past consultations, diagnoses and (until Iteration II) prescriptions. The system checks the user's role before showing clinical information and logs the access. Administrative Staff do not have the same access to clinical information.
 
 ### Referrals
 
 **Record External Referral.** The clinic receives a referral (consultation request) issued by an external physician who does not practise at the clinic. (G) External physicians do not use the system. Administrative Staff identify the patient and the external physician, then record the referral as received: the requested specialty or professional, clinical reason, priority, and date issued. The system saves the referral with an initial status, recording the external physician as the referring professional and the staff member who recorded it, and logs the activity. Staff only transcribe an existing referral; they do not medically issue one. Issuing a referral is a clinical act performed through UC3.
 
-### Billing (uninsured services)
+### Billing (uninsured services) (excluded in Iteration III)
 
 **Generate Invoice.** For an uninsured (paid) service, Administrative Staff record the applicable fees and generate an invoice for the patient. RAMQ claims submission is external and out of scope.
 
@@ -144,6 +147,10 @@ The three critical use cases carry the core value of the system (getting a patie
 **Export Availability to CSV (Iteration II, specializes Manage Professional Schedule).** Administrative Staff specify a destination file. The system writes every time slot in the system to the file in the same format used for import, (G) adding a column that says whether each slot is available or booked, and reports how many rows were written.
 
 **Log In.** A Patient, Administrative Staff member, Healthcare Professional or Clinic Administrator identifies and authenticates themselves. The system grants the access associated with the user's role.
+
+### Calendar export (Iteration III)
+
+**Export Appointments to iCalendar (.ics).** Administrative Staff choose whose booked appointments to export: one clinic professional, one patient, or one referral type (internal or external referrer), and a start date. The system writes the booked appointments (Confirmed, Arrived, Completed or No-show) from that date on to an iCalendar (.ics) file that calendar applications can import. Each event gives the appointment number, date, start and end time, service, professional and clinic location; (G) it contains no patient name, health insurance number, contact information or clinical information. If the file already exists, staff confirm before it is replaced. The export is one-way: there is no live link to external calendars, and nothing in the system is changed.
 
 ---
 
@@ -245,7 +252,7 @@ The three critical use cases carry the core value of the system (getting a patie
 
 **Preconditions:** Healthcare Professional is identified and authenticated. An appointment exists for the patient on the current day, with status Confirmed or Arrived.
 
-**Success Guarantee (Postconditions):** A Consultation is saved in the patient's clinical record and linked to the appointment. The clinical information entered (observations, any diagnoses, treatment recommendations and follow-up requirements) is recorded. Any prescription and its medications are recorded. The appointment is marked Completed. Access to and changes in the clinical record are recorded in the activity log.
+**Success Guarantee (Postconditions):** A Consultation is saved in the patient's clinical record and linked to the appointment. The clinical information entered (observations, any diagnoses, treatment recommendations and follow-up requirements) is recorded. Any prescription and its medications are recorded (Iteration II only; excluded in Iteration III). The appointment is marked Completed. Access to and changes in the clinical record are recorded in the activity log.
 
 **Main Success Scenario:**
 
@@ -255,7 +262,7 @@ The three critical use cases carry the core value of the system (getting a patie
 4. If a diagnosis is made, Healthcare Professional records the diagnosis. This step repeats for each additional diagnosis.
 5. Healthcare Professional records any applicable treatment recommendations and follow-up requirements.
 6. Healthcare Professional indicates that the consultation is complete.
-7. System saves the consultation in the clinical record, marks the appointment Completed, records the activity, and presents a consultation summary.
+7. System saves the consultation in the clinical record, marks the appointment Completed (Iteration III: with any additional notes the professional enters), records the activity, and presents a consultation summary.
 
 **Extensions (Alternative Flows):**
 
@@ -267,7 +274,7 @@ The three critical use cases carry the core value of the system (getting a patie
   2. The use case ends; the professional may retry once arrival is registered.
 - 4a. No diagnosis is made (e.g. a nursing consultation with observations or treatment recommendations only):
   1. Healthcare Professional skips step 4; scenario continues at step 5. This is a valid, complete consultation.
-- 5a. Medication is needed (*Issue Prescription*, extension point Prescription):
+- 5a. Medication is needed (*Issue Prescription*, extension point Prescription). **Excluded in Iteration III** (no prescription is recorded):
   1. Healthcare Professional adds a medication with dosage, frequency, duration and quantity.
   2. System records the prescription line item.
   Steps 1 and 2 repeat for each medication.
@@ -295,7 +302,7 @@ The three critical use cases carry the core value of the system (getting a patie
 
 **Open Issues:**
 
-- Should the electronic prescription be transmitted to pharmacies in a later iteration (currently external)?
+- Should the electronic prescription be transmitted to pharmacies in a later iteration (currently external)? (Closed in Iteration III: prescriptions are excluded.)
 
 ---
 

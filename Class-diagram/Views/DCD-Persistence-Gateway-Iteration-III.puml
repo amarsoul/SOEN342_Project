@@ -1,0 +1,177 @@
+@startuml DCD-Persistence-Gateway-Iteration-III
+' GENERATED view of Class-diagram/Design-class-diagram.puml (the authoritative, integrated DCD).
+' Class blocks and relationships are copied from it; classes shown with a name only are context
+' from other views. Do not edit by hand: change the integrated diagram, then regenerate.
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classFontStyle bold
+skinparam ArrowFontSize 10
+skinparam packageStyle folder
+skinparam nodesep 45
+skinparam ranksep 60
+title Design Class Diagram (Iteration III) - View: Layers, Persistence (Data Mapper) and Calendar Gateway
+
+package "ats.ui" {
+  class Menu {
+      - console : Console
+      + {static} launch(args : String[]) : int
+      + {static} main(args : String[])
+    }
+}
+package "ats.controller" {
+  class Console <<facade controller>> {
+      + {static} DEFAULT_CALENDAR_FILE : String
+      - currentUser : UserAccount
+      --
+      + {static} open(db : Database, username : String) : Console
+      .. iCalendar export (Iteration III) ..
+      + exportCalendar(selection : CalendarExportSelection, fromDate : LocalDate, outputPath : String, overwrite : boolean) : CalendarExport
+      + calendarFileExists(outputPath : String) : boolean
+      + setCalendarGateway(gateway : CalendarGateway)
+    }
+  class "Console.CalendarExport" as CalendarExport <<record>> {
+      exported : int
+      fromDate : LocalDate
+      selection : String
+      file : Path
+    }
+}
+package "ats.domain" {
+  class Registries {
+      + patients() : Patients
+      + professionals() : HealthcareProfessionals
+      + appointments() : Appointments
+      + referrals() : Referrals
+      + timeSlots() : TimeSlots
+      + serviceTypes() : ServiceTypes
+      + specialties() : MedicalSpecialties
+      + locations() : ClinicLocations
+      + resources() : Resources
+      + users() : UserAccounts
+      + waitingList() : WaitingList
+      + activityLog() : ActivityLog
+    }
+  abstract class DomainObject {
+      - dbId : Long [0..1] {surrogate key, not a business id}
+    }
+  class CalendarEvent <<record>> {
+      appointmentId : long
+      appointmentNumber : String
+      date : LocalDate
+      start : LocalTime
+      end : LocalTime
+      summary, description, location : String
+    }
+  class CalendarExportSelection {
+      - mode : CalendarExportSelection.Mode
+      - id : String [0..1]
+      - referralType : ReferralType [0..1]
+      + {static} byProfessional(id : String) : CalendarExportSelection
+      + {static} byPatient(id : String) : CalendarExportSelection
+      + {static} byReferralType(t : ReferralType) : CalendarExportSelection
+    }
+  enum ReferralType {
+      INTERNAL
+      EXTERNAL
+      + {static} of(r : Referral) : ReferralType
+    }
+  abstract class Person
+  class Appointment
+  class Referral
+}
+package "ats.calendar" {
+  interface CalendarGateway <<gateway>> {
+      + fileExtension() : String
+      + exists(file : Path) : boolean
+      + export(events : List<CalendarEvent>, file : Path, overwrite : boolean)
+    }
+  class IcsCalendarGateway {
+      + {static} CLINIC_ZONE : ZoneId
+      - clock : Supplier<Instant>
+    }
+  class IcsWriter {
+      + write(events : List<CalendarEvent>, stamp : Instant) : String
+    }
+  class CalendarExportException
+}
+package "ats.persistence" {
+  class Database {
+      + {static} openFile(file : Path) : Database
+      + {static} openInMemory() : Database
+      + inTransaction(work) : T
+      + inReadTransaction(work) : T
+      + savepoint(name : String, work) : T
+    }
+  class DataLoader {
+      + load() : Registries
+      + loadActivityLog(reg : Registries) : List<ActivityLogEntry>
+    }
+  class Mappers {
+      + locations, specialties, patients, professionals, staff,
+      + users, serviceTypes, resources, availabilities, timeSlots,
+      + referrals, appointments, waitingList, activityLog,
+      + clinicalRecords, consultations, diagnoses : <concrete mappers>
+    }
+  abstract class Mapper {
+      # db : Database
+    }
+  class AppointmentMapper {
+      + insert(a : Appointment)
+      + cancel(a, status, freed : TimeSlot) : boolean
+      + reschedule(a : Appointment, ts : TimeSlot) : boolean
+      + quantityInUse(r : Resource, ts : TimeSlot, except : Appointment) : int
+      + findCalendarEvents(s : CalendarExportSelection, from : LocalDate) : List<CalendarEvent>
+    }
+  class "PatientMapper, StaffMapper,\nProfessionalMapper, UserAccountMapper,\nLocationMapper, SpecialtyMapper,\nServiceTypeMapper, ResourceMapper,\nAvailabilityMapper, TimeSlotMapper,\nReferralMapper, WaitingListMapper,\nClinicalRecordMapper, ConsultationMapper,\nDiagnosisMapper, ActivityLogMapper" as OtherMappers <<16 classes>>
+  class SchemaInstaller {
+      + {static} SCHEMA_VERSION : int
+      + ensureSchema() : Result
+    }
+  class Seeder {
+      + {static} initialize(db : Database) : Outcome
+      + {static} addClinicAdministrator(db : Database, username : String) : boolean
+    }
+  class PersistenceException
+}
+
+' relationships (copied)
+Menu "1" --> "1\nconsole" Console
+Console "1" --> "1\ndb" Database
+Console "1" --> "1\nmappers" Mappers
+Console "1" --> "1\nloader" DataLoader
+Console "1" --> "1\nreg" Registries
+Console "1" --> "1\ncalendarGateway" CalendarGateway
+Console ..> IcsCalendarGateway : <<create>> default
+Console ..> CalendarExport : <<create>>
+Console ..> CalendarExportSelection
+DomainObject <|-- Person
+DomainObject <|-- Appointment
+DomainObject <|-- Referral
+CalendarExportSelection --> ReferralType
+IcsCalendarGateway ..|> CalendarGateway
+IcsCalendarGateway "1" --> "1\nwriter" IcsWriter
+CalendarGateway ..> CalendarEvent
+IcsCalendarGateway ..> CalendarExportException : <<throws>>
+DataLoader "1" --> "1\ndb" Database
+DataLoader "1" --> "1\nm" Mappers
+DataLoader ..> Registries : <<create>>
+Mappers "1" *--> "17" Mapper
+Mapper "*" --> "1\ndb" Database
+Mapper <|-- AppointmentMapper
+Mapper <|-- OtherMappers
+Mapper ..> DomainObject : maps rows to/from
+AppointmentMapper ..> CalendarEvent : <<create>>
+AppointmentMapper ..> CalendarExportSelection
+Seeder "1" --> "1\nm" Mappers
+Seeder ..> SchemaInstaller : <<create>>
+SchemaInstaller "1" --> "1\ndb" Database
+Database ..> PersistenceException : <<throws>>
+Menu ..> Database : opens
+Menu ..> Seeder : initialize
+note "Dependency direction:\nats.ui -> ats.controller -> ats.domain, ats.persistence, ats.calendar\nats.persistence -> ats.domain;  ats.calendar -> ats.domain\nats.domain depends on no other ats package (no SQL in the domain).\nRead transactions: Database.inReadTransaction (BEGIN DEFERRED);\nwrites: inTransaction (BEGIN IMMEDIATE)." as Deps
+@enduml

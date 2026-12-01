@@ -1,0 +1,50 @@
+@startuml UC-View-Consultations-Referrals
+' Supplementary view of Use-Case-Diagram-Iteration-III.puml (the authoritative, complete diagram).
+' Issue Prescription (extended UC2 in Iteration II) is excluded by p03.iter3.pdf.
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #F7F7F7
+  BorderColor #333333
+  BackgroundColor<<critical>> #FCE3C4
+  BorderColor<<critical>> #B05E00
+}
+skinparam actorBorderColor #333333
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 11
+skinparam nodesep 25
+skinparam ranksep 80
+title Use Case View (Iteration III): Consultations and Referrals\n(supplementary view; the complete diagram is authoritative)
+actor "Healthcare Professional" as HP
+actor "Administrative Staff" as Staff
+rectangle "Appointment Tracking System" {
+  package "Consultations and Referrals" {
+    usecase "UC2 Record Consultation\n--\nextension point:\nFollow-up (5b)" as UC2 <<critical>>
+    usecase "Request Follow-up Appointment" as FollowUp
+    usecase "View Clinical Record" as ViewRec
+    usecase "UC3 Issue Referral" as UC3 <<critical>>
+    usecase "Record External Referral" as ExtRef
+    usecase "View Patient's Referrals" as ViewRef
+  }
+  package "Shared steps" {
+    usecase "Record Clinical Information" as Clin
+    usecase "UC4 Verify Availability" as UC4 <<critical>>
+    usecase "Search Patient" as Search
+  }
+}
+HP -- UC2
+HP -- FollowUp
+HP -- ViewRec
+HP -- UC3
+HP -- ViewRef
+HP -- Search
+Staff -- ExtRef
+Staff -- ViewRef
+Staff -- Search
+UC2 ..> Clin : <<include>>
+FollowUp ..> UC4 : <<include>>
+UC2 <.[norank]. FollowUp : <<extend>>\n[follow-up required]
+@enduml

@@ -1,0 +1,74 @@
+@startuml UC-View-Availability-Resources-Admin
+' Supplementary view of Use-Case-Diagram-Iteration-III.puml (the authoritative, complete diagram).
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #F7F7F7
+  BorderColor #333333
+  BackgroundColor<<critical>> #FCE3C4
+  BorderColor<<critical>> #B05E00
+}
+skinparam actorBorderColor #333333
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 11
+skinparam nodesep 25
+skinparam ranksep 80
+title Use Case View (Iteration III): Availability, Resources, Calendar Export and Administration\n(supplementary view; the complete diagram is authoritative)
+actor "Administrative Staff" as Staff
+actor "Clinic Administrator" as Admin
+actor "Patient" as Patient
+actor "Healthcare Professional" as HP
+Admin --|> Staff
+rectangle "Appointment Tracking System" {
+  package "Availability" {
+    usecase "Manage Professional Schedule" as Sched
+    usecase "UC5 Make Availability" as UC5 <<critical>>
+    usecase "Import Availability from CSV" as Import
+    usecase "Export Availability to CSV" as Export
+  }
+  package "Calendar export (Iteration III)" {
+    usecase "Export Appointments\nto iCalendar (.ics)" as ICS
+  }
+  package "Resources" {
+    usecase "Manage Predefined Resources" as Res
+    usecase "Define Service\nResource Requirements" as ResReq
+    usecase "Allocate Resources\nto Appointment" as Alloc
+    usecase "Check Resource Availability" as ResCheck
+  }
+  package "Administration and Access" {
+    usecase "Register Patient" as RegPat
+    usecase "Create Professional\nUser Account" as Account
+    usecase "Manage Healthcare Professionals" as MgHP
+    usecase "Manage Clinic Locations" as MgLoc
+    usecase "View Activity Log" as Log
+    usecase "Log In" as Login
+  }
+  usecase "UC1 Book Appointment" as UC1 <<critical>>
+  usecase "UC4 Verify Availability" as UC4 <<critical>>
+}
+Staff -- UC5
+Staff -- Import
+Staff -- Export
+Staff -- ICS
+Staff -- RegPat
+Staff -- Account
+Staff -- Login
+Staff -- UC1
+Staff -- UC4
+Admin -- Res
+Admin -- ResReq
+Admin -- MgHP
+Admin -- MgLoc
+Admin -- Log
+Patient -- Login
+HP -- Login
+UC5 --|> Sched
+Import --|> Sched
+Export --|> Sched
+Alloc ..> ResCheck : <<include>>
+UC1 <.. Alloc : <<extend>>\n[service requires resources]
+UC4 <.. ResCheck : <<extend>>\n[service requires resources]
+@enduml

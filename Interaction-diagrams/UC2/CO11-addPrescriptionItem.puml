@@ -1,4 +1,6 @@
 @startuml CO11-addPrescriptionItem
+' SUPERSEDED: Iteration II design of CO11. Prescription, PrescriptionLineItem, Medication and Medications
+' are not part of the Iteration III design or code.
 hide footbox
 skinparam monochrome true
 skinparam shadowing false
@@ -6,7 +8,7 @@ skinparam defaultFontName Arial
 skinparam sequenceMessageAlign left
 skinparam ParticipantPadding 8
 skinparam noteBorderThickness 0.5
-title CO11: addPrescriptionItem(medicationId, dosage, frequency, duration, quantity) - UC2
+title SUPERSEDED in Iteration III (prescriptions excluded by p03.iter3.pdf; kept for traceability)\nCO11: addPrescriptionItem(medicationId, dosage, frequency, duration, quantity) - UC2 (Iteration II)
 participant "__:Console__" as Console
 participant "__:Medications__" as Medications
 collections "__:Medication__" as MedSet

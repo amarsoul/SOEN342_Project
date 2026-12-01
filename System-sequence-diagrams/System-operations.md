@@ -14,9 +14,9 @@
 - recordObservations(observations)
 - addDiagnosis(code, description)
 - recordRecommendations(treatment, followUp)
-- addPrescriptionItem(medicationId, dosage, frequency, duration, quantity)
+- ~~addPrescriptionItem(medicationId, dosage, frequency, duration, quantity)~~ (superseded in Iteration III: prescriptions are excluded by p03.iter3.pdf; kept for traceability)
 - requestFollowUp(serviceTypeId, preferredTimeFrame)
-- endConsultation()
+- endConsultation(additionalNotes [0..1]) (Iteration III; endConsultation() in Iteration II)
 
 ### UC3 Issue Referral
 - startReferral(patientId)
@@ -59,3 +59,12 @@
 - defineResourceRequirement(serviceTypeId, resourceName, quantityNeeded)
 - Pending (no contract yet): updateResource, retireResource
 
+### Iteration III (implemented, no contract yet)
+- Register Patient Arrival: findTodaysAppointments(patientId), registerArrival(appointmentNumber)
+- Confirm Pending Appointment: listPendingAppointments(), selectPendingAppointment(position), searchSlotsForPending(), selectSlotForPending(slotId), confirmPendingAppointment(), rejectPendingAppointment()
+- Record External Referral: recordExternalReferral(form)
+- View a patient's referrals: getReferralsOf(patientId)
+- Reschedule Appointment: startReschedule(appointmentNumber), searchRescheduleSlots(fromDate, toDate), selectRescheduleSlot(slotId), confirmReschedule()
+- Export Appointments to iCalendar: calendarFileExists(outputPath), exportCalendar(selection, fromDate [0..1], outputPath [0..1], overwrite)
+- Demo accounts (not authentication): switchUser(username), createProfessionalAccount(professionalId, username)
+- View Clinical Record (partial): viewConsultation(appointmentNumber)

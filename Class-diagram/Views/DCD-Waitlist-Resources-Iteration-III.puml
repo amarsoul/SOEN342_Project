@@ -1,0 +1,231 @@
+@startuml DCD-Waitlist-Resources-Iteration-III
+' GENERATED view of Class-diagram/Design-class-diagram.puml (the authoritative, integrated DCD).
+' Class blocks and relationships are copied from it; classes shown with a name only are context
+' from other views. Do not edit by hand: change the integrated diagram, then regenerate.
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classFontStyle bold
+skinparam ArrowFontSize 10
+skinparam packageStyle folder
+skinparam nodesep 45
+skinparam ranksep 60
+title Design Class Diagram (Iteration III) - View: Waiting List and Resources\n(CO20, CO28-CO34 waiting list; CO35-CO36 resources and allocation)
+
+package "ats.controller" {
+  class Console <<facade controller>> {
+      + {static} DEFAULT_CALENDAR_FILE : String
+      - currentUser : UserAccount
+      - currentReschedule : Appointment [0..1]
+      - rescheduleSlot : TimeSlot [0..1]
+      - freedSlots : Map<String, String>
+      - unansweredOffers : Map<String, Set<Long>>
+      --
+      + {static} open(db : Database, username : String) : Console
+      .. pending, cancel, reschedule ..
+      + listPendingAppointments() : List<Appointment>
+      + selectPendingAppointment(position : int) : String
+      + searchSlotsForPending() : List<TimeSlot>
+      + selectSlotForPending(slotId : String) : String
+      + confirmPendingAppointment() : String
+      + rejectPendingAppointment() : String
+      + cancelAppointment(appointmentNumber : String) : FreedSlot
+      + startReschedule(appointmentNumber : String) : String
+      + searchRescheduleSlots(fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
+      + selectRescheduleSlot(slotId : String) : String
+      + confirmReschedule() : FreedSlot
+      .. waiting list ..
+      + requestWaitingListPlacement(patientId, professionalId, specialtyId, serviceTypeId, fromDate, toDate, reason, priority) : WaitingListEntry
+      + addToWaitingList(reason : String, priority : Priority, professionalId : String) : WaitingListEntry
+      + offerAppointment(entryId : long, slotId : String) : String
+      + declineOffer(entryId : long) : String
+      + recordOfferNotAnswered(entryId : long) : String
+      + removeFromWaitingList(entryId : long) : String
+      + updateWaitingListPriority(entryId : long, priority : Priority) : String
+      .. resources ..
+      + addResource(name : String, type : ResourceType, quantity : int, locationName : String) : Resource
+      + defineResourceRequirement(serviceTypeId : String, resourceName : String, quantityNeeded : int) : String
+      + getResources() : List<Resource>
+    }
+  class "Console.FreedSlot" as FreedSlot <<record>> {
+      appointment : Appointment
+      freedSlot : TimeSlot [0..1]
+      eligible : List<WaitingListEntry>
+    }
+}
+package "ats.domain" {
+  class WaitingList {
+      + {static} RANKING : Comparator<WaitingListEntry>
+      + eligibleFor(ts : TimeSlot, st : ServiceType) : List<WaitingListEntry>
+      + nextToOffer(ts : TimeSlot, st : ServiceType, skipped : Collection<Long>) : WaitingListEntry
+    }
+  class WaitingListEntry {
+      - fromDate : LocalDate [0..1]
+      - toDate : LocalDate [0..1]
+      - reason : String
+      - priority : Priority
+      - dateRequested : LocalDateTime
+      - status : WaitingListEntry.Status
+      + {static} request(p, addedBy, hp, ms, st, from, to, reason, priority, at) : WaitingListEntry
+      + isEligibleFor(ts : TimeSlot, st : ServiceType) : boolean
+      + offer(ts : TimeSlot)
+      + accept(a : Appointment)
+      + decline()
+      + notAnswered()
+      + remove()
+      + changePriority(p : Priority)
+      + priorityRank() : int
+    }
+  enum "WaitingListEntry.Status" as WLStatus {
+      WAITING
+      OFFERED
+      OFFER_DECLINED
+      SCHEDULED
+      REMOVED
+    }
+  enum Priority {
+      URGENT
+      HIGH
+      ROUTINE
+    }
+  class TimeSlot {
+      - id : String {unique}
+      - date : LocalDate
+      - startTime : LocalTime
+      - endTime : LocalTime
+      - isAvailable : boolean
+      + overlaps(d : LocalDate, start : LocalTime, end : LocalTime) : boolean
+      + isBookable(st : ServiceType, booking : Appointment) : boolean
+      + getDurationMinutes() : long
+      + hold()
+      + release()
+    }
+  class Appointment {
+      - appointmentNumber : String [0..1] {unique}
+      - status : AppointmentStatus
+      - date : LocalDate [0..1]
+      - startTime : LocalTime [0..1]
+      - endTime : LocalTime [0..1]
+      - preferredTimeFrame : String [0..1]
+      - arrivalTime : LocalDateTime [0..1]
+      - additionalNotes : String [0..1]
+      + specifyService(st : ServiceType, from : LocalDate, to : LocalDate)
+      + selectSlot(ts : TimeSlot) : boolean
+      + rejectionReason(ts : TimeSlot) : String
+      + confirm(number : String)
+      + reject()
+      + cancel() : TimeSlot [0..1]
+      + moveTo(ts : TimeSlot) : TimeSlot
+      + arrive(time : LocalDateTime)
+      + isActive() : boolean
+      + isPendingRequest() : boolean
+      + {static} followUp(p, requestedBy, st, timeFrame, c : Consultation) : Appointment
+    }
+  class Patient {
+      - patientId : String {unique}
+      - dateOfBirth : LocalDate [0..1]
+      - insuranceNumber : String [0..1]
+      + addReferral(r : Referral)
+      + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
+      + matches(criteria : String) : boolean
+    }
+  class UserAccount {
+      - username : String {unique}
+      - role : String
+      + role() : Role
+      + hasClinicalAccess() : boolean
+    }
+  class HealthcareProfessional {
+      - id : String {unique}
+      - licenceNumber : String [0..1]
+      - profession : String
+      - external : boolean
+      - practiceAddress : String [0..1]
+      + practisesAtClinic() : boolean
+      + practisesAt(cl : ClinicLocation) : boolean
+      + specializesIn(ms : MedicalSpecialty) : boolean
+      + provides(st : ServiceType) : boolean
+      + getMainSpecialty() : MedicalSpecialty
+      + createAvailability() : Availability
+      + getBookableSlots(from : LocalDate, to : LocalDate, st : ServiceType, booking : Appointment) : List<TimeSlot>
+      + overlapsExistingSlot(p : SlotPeriod) : boolean
+      + {static} externalPhysician(id, licence, first, last, address : String) : HealthcareProfessional
+    }
+  class MedicalSpecialty {
+      - name : String {unique}
+      - code : String [0..1]
+    }
+  class ServiceType {
+      - id : String {unique}
+      - name : String
+      - durationMinutes : int
+      - requiresReferral : boolean
+      + addProvider(hp : HealthcareProfessional)
+      + addRequirement(r : Resource, quantityNeeded : int)
+      + setRequirement(r : Resource, quantityNeeded : int)
+      + getQuantityNeeded(r : Resource) : int
+    }
+  class Resource {
+      - name : String {unique}
+      - quantity : int
+      - type : ResourceType
+      + allocate(a : Appointment)
+      + deallocate(a : Appointment)
+      + hasCapacity(ts : TimeSlot, q : int, booking : Appointment) : boolean
+    }
+  enum ResourceType {
+      ROOM
+      EQUIPMENT
+      HUMAN_ROLE
+    }
+  class ResourceRequirement {
+      - quantityNeeded : int
+    }
+  class ClinicLocation {
+      - name : String {unique}
+      - address : String [0..1]
+      - phone : String [0..1]
+    }
+  class Resources {
+      + find(name : String) : Resource
+    }
+  class Registries
+}
+
+' relationships (copied)
+Console "1" --> "1\nreg" Registries
+Console ..> FreedSlot : <<create>>
+Registries "1" *--> "1" Resources
+Registries "1" *--> "1" WaitingList
+Resources "1" o--> "*\nresources" Resource
+WaitingList "1" o--> "*\nentries" WaitingListEntry
+HealthcareProfessional "*" --> "*\nspecialties" MedicalSpecialty
+HealthcareProfessional "*" --> "*\nlocations" ClinicLocation
+HealthcareProfessional "1\nprofessional" <--> "*\ntimeSlots" TimeSlot
+TimeSlot "*" --> "1\nlocation" ClinicLocation
+TimeSlot "0..1\ntimeSlot" <--> "0..1\noccupant" Appointment
+TimeSlot "0..1\nofferedSlot" <--> "0..1\noffer" WaitingListEntry
+ServiceType "*" --> "0..1\nspecialty" MedicalSpecialty
+ServiceType "*" --> "*\nproviders" HealthcareProfessional
+ServiceType "1" *--> "*\nrequirements" ResourceRequirement
+ResourceRequirement "*" --> "1\nresource" Resource
+Resource "*" --> "0..1\nlocation" ClinicLocation
+Resource --> ResourceType
+Resource "*\nresources" <--> "*\nallocated" Appointment
+Appointment "*" --> "1\npatient" Patient
+Appointment "*" --> "1\nbookedBy" UserAccount
+Appointment "*" --> "1\nserviceType" ServiceType
+Appointment "*" --> "0..1\nprofessional" HealthcareProfessional
+WaitingListEntry "*" --> "1\npatient" Patient
+WaitingListEntry "*" --> "1\naddedBy" UserAccount
+WaitingListEntry "*" --> "0..1\nrequestedProfessional" HealthcareProfessional
+WaitingListEntry "*" --> "0..1\nrequestedSpecialty" MedicalSpecialty
+WaitingListEntry "*" --> "0..1\nrequestedServiceType" ServiceType
+WaitingListEntry "0..1" --> "0..1\nappointment" Appointment
+WaitingListEntry --> WLStatus
+note "Resource capacity (half-open overlap):\nfor every requirement rr of the service, rr.quantityNeeded +\nquantity already allocated to overlapping active appointments\n<= rr.resource.quantity  (Resource.hasCapacity, CO4/CO36).\nNo resource update or retire operation exists (Iteration III gap)." as Cap
+@enduml

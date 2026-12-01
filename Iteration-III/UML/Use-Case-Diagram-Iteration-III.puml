@@ -1,0 +1,168 @@
+@startuml Use-Case-Diagram-Iteration-III
+' Appointment Tracking System - Use Case Diagram, Iteration III (authoritative, complete).
+' Requirements view: the use cases specified in use-cases.md that are in scope for Iteration III,
+' plus the Iteration III use case Export Appointments to iCalendar.
+' Which use cases are implemented, partly implemented or deferred is in the traceability
+' table of Iteration-III/UML/README.md, not in this diagram.
+' Excluded by p03.iter3.pdf and therefore not shown: Issue Prescription, Generate Invoice,
+' Register Payment, Record Applicable Fees, transfer to RAMQ or pharmacies.
+' Layout: [norank] only affects placement (keeps actor-facing use cases in one column);
+' include/extend directions are unchanged (include: base -> included, extend: extension -> base).
+' Supplementary views (same content, split by area): Iteration-III/UML/Views/
+' Regenerate: plantuml -tpng Use-Case-Diagram-Iteration-III.puml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #F7F7F7
+  BorderColor #333333
+  BackgroundColor<<critical>> #FCE3C4
+  BorderColor<<critical>> #B05E00
+}
+skinparam actorBorderColor #333333
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 11
+skinparam nodesep 14
+skinparam ranksep 90
+
+title Appointment Tracking System - Use Case Diagram (Iteration III)
+
+actor "Clinic Administrator" as Admin
+actor "Administrative Staff" as Staff
+actor "Patient" as Patient
+actor "Healthcare Professional" as HP
+' A Clinic Administrator is Administrative Staff with the CLINIC_ADMINISTRATOR role:
+' all staff use cases, plus the administration and resource use cases below.
+Admin --|> Staff
+
+rectangle "Appointment Tracking System" {
+  package "Administration and Access" {
+    usecase "Manage Healthcare Professionals" as MgHP
+    usecase "Manage Clinic Locations" as MgLoc
+    usecase "View Activity Log" as Log
+    usecase "Register Patient" as RegPat
+    usecase "Create Professional\nUser Account" as Account
+    usecase "Log In" as Login
+  }
+  package "Resources" {
+    usecase "Manage Predefined Resources" as Res
+    usecase "Define Service\nResource Requirements" as ResReq
+    usecase "Allocate Resources\nto Appointment" as Alloc
+  }
+  package "Availability" {
+    usecase "UC5 Make Availability" as UC5 <<critical>>
+    usecase "Import Availability from CSV" as Import
+    usecase "Export Availability to CSV" as Export
+    usecase "Manage Professional Schedule" as Sched
+  }
+  package "Calendar export (Iteration III)" {
+    usecase "Export Appointments\nto iCalendar (.ics)" as ICS
+  }
+  package "Appointments" {
+    usecase "UC1 Book Appointment\n--\nextension points:\nNo slot (7a)\nResources (9)" as UC1 <<critical>>
+    usecase "Request Appointment" as ReqAppt
+    usecase "Confirm Pending Appointment" as Confirm
+    usecase "Reschedule Appointment" as Resched
+    usecase "Cancel Appointment\n--\nextension point:\nFreed slot" as Cancel
+    usecase "Register Patient Arrival" as Arrival
+  }
+  package "Waiting List" {
+    usecase "Request Waiting List Placement" as WLPlace
+    usecase "Offer Appointment by Phone\n--\nextension point:\nPatient declines" as WLOffer
+    usecase "Remove Patient\nfrom Waiting List" as WLRemove
+    usecase "Update Waiting List Priority" as WLPrio
+  }
+  package "Consultations and Referrals" {
+    usecase "UC2 Record Consultation\n--\nextension point:\nFollow-up (5b)" as UC2 <<critical>>
+    usecase "Request Follow-up Appointment" as FollowUp
+    usecase "View Clinical Record" as ViewRec
+    usecase "UC3 Issue Referral" as UC3 <<critical>>
+    usecase "Record External Referral" as ExtRef
+    usecase "View Patient's Referrals" as ViewRef
+  }
+  package "Shared steps (included or extending)" {
+    usecase "Search Patient" as Search
+    usecase "Verify Referral Requirement" as VerRef
+    usecase "UC4 Verify Availability\n--\nextension point:\nResources (4a)" as UC4 <<critical>>
+    usecase "Verify Scheduling Constraints" as VerSched
+    usecase "Check Resource Availability" as ResCheck
+    usecase "Identify Eligible\nWaitlisted Patients" as WLElig
+    usecase "Record Clinical Information" as Clin
+  }
+}
+
+Admin -- MgHP
+Admin -- MgLoc
+Admin -- Log
+Admin -- Res
+Admin -- ResReq
+
+Staff -- RegPat
+Staff -- Account
+Staff -- Login
+Staff -- UC5
+Staff -- Import
+Staff -- Export
+Staff -- ICS
+Staff -- UC1
+Staff -- ReqAppt
+Staff -- Confirm
+Staff -- Resched
+Staff -- Cancel
+Staff -- Arrival
+Staff -- WLPlace
+Staff -- WLOffer
+Staff -- WLRemove
+Staff -- WLPrio
+Staff -- ExtRef
+Staff -- ViewRef
+Staff -- Search
+Staff -- UC4
+
+Patient -- Login
+Patient -- ReqAppt
+Patient -- WLPlace
+
+HP -- Login
+HP -- UC2
+HP -- ViewRec
+HP -- UC3
+HP -- ViewRef
+HP -- Search
+HP -- FollowUp
+
+UC1 .[norank].> Search : <<include>>
+UC1 .[norank].> UC4 : <<include>>
+UC1 ..> VerRef : <<include>>
+ReqAppt .[norank].> UC4 : <<include>>
+Resched .[norank].> UC4 : <<include>>
+FollowUp .[norank].> UC4 : <<include>>
+UC4 ..> VerSched : <<include>>
+Arrival .[norank].> Search : <<include>>
+Cancel ..> WLElig : <<include>>
+UC2 ..> Clin : <<include>>
+Alloc .[norank].> ResCheck : <<include>>
+
+UC1 <.[norank]. WLPlace : <<extend>>\n[no slot available]
+ReqAppt <.[norank]. WLPlace : <<extend>>\n[no slot available]
+Cancel <.[norank]. WLOffer : <<extend>>\n[eligible patient found]
+WLOffer <.[norank]. WLRemove : <<extend>>\n[patient declines]
+UC1 <.[norank]. Alloc : <<extend>>\n[service requires resources]
+UC4 <.[norank]. ResCheck : <<extend>>\n[service requires resources]
+UC2 <.[norank]. FollowUp : <<extend>>\n[follow-up required]
+
+UC5 --|> Sched
+Import --|> Sched
+Export --|> Sched
+legend right
+  Orange <<critical>> = critical use case (UC1-UC3 Iteration I, UC4-UC5 Iteration II).
+  Clinic Administrator inherits every Administrative Staff use case.
+  External physicians do not use the system: staff record their referrals.
+  "Log In" is specified; the proof of concept only has a demo account selector.
+  Not shown (excluded by p03.iter3.pdf): Issue Prescription, Generate Invoice,
+  Register Payment, Record Applicable Fees, transfer to RAMQ or pharmacies.
+  The iCalendar export writes a .ics file; there is no live calendar link.
+endlegend
+@enduml
