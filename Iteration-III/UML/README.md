@@ -10,6 +10,7 @@ This folder holds the final Iteration III UML models that p03.iter3.pdf asks for
 | 2. Updated UML class diagram | `Class-diagram/Design-class-diagram.puml` / `.png` | All packages of the Java proof of concept: `ats.ui`, `ats.controller`, `ats.domain`, `ats.calendar`, `ats.persistence`. Details: `Class-diagram/README.md`. | Java code (`PoC/src/ats`) |
 | 3. System Data Model in UML | `System-Data-Model-Iteration-III.puml` / `.png` | The 23 SQLite tables as `<<table>>` classes with primary keys, business identifiers, foreign keys, nullability, UNIQUE and CHECK constraints; one association per foreign key (46); notes on the 11 triggers, the 17 named indexes and where each scheduling rule is enforced. | `PoC/resources/schema.sql` |
 | 4. iCal export: class view and sequence diagram | `Iteration-III/iCalendar/Class-View-iCalendar.puml`, `Sequence-Export-iCalendar.puml` (+ `.png`) | The Gateway pattern and one export run. Unchanged in Task 8: checked against the code, no factual difference found. | Java code |
+| 5. OCL constraints | `Iteration-III/OCL/AppointmentTrackingSystem.ocl` | The six business rules as OCL invariants on the design class diagram, with explanation and validation | Design class diagram |
 
 Supplementary views (same content as the authoritative diagrams, split for reading):
 
@@ -80,24 +81,17 @@ Also added in Iteration III, outside this folder: `System-sequence-diagrams/SSD-
 - `patients.address` exists in the schema (domain attribute) but not yet in Java.
 - No table was added or changed in Task 8.
 
-## Readiness for OCL (deliverable 5, Task 9)
+## OCL constraints (deliverable 5)
 
-The design class diagram already contains every class, attribute, association end and query operation that the six OCL rules need. Times are `LocalTime` and dates `LocalDate`; the OCL will need these treated as ordered types (or compared through a documented query). All intervals are half-open: `[s1, e1)` and `[s2, e2)` overlap if and only if `s1 < e2 and s2 < e1`, which is exactly `TimeSlot.overlaps(d, start, end)`.
+The six OCL invariants are in `Iteration-III/OCL/AppointmentTrackingSystem.ocl`. `Iteration-III/OCL/OCL-EXPLANATION.md` explains them, and `Iteration-III/OCL/OCL-VALIDATION.md` records how they were validated. They use only classes, attributes, association ends and query operations of the design class diagram. The open points listed here in Task 8 were settled as follows:
 
-| # | Rule | Context class | Attributes and association ends to use | Existing query operations | Already enforced by |
-|---|---|---|---|---|---|
-| 1 | Start time before end time | `Appointment`, `TimeSlot`, `Availability` | `Appointment.startTime`, `Appointment.endTime` (both `[0..1]`: null for an unscheduled request); `TimeSlot.startTime`, `TimeSlot.endTime`; `Availability.startTime`, `Availability.endTime` | `TimeSlot.getDurationMinutes()` | Schema CHECKs on the three tables; Java checks in `Availability.specify` and the CSV import |
-| 2 | A referral has a referring professional | `Referral` | `Referral.issuedBy : HealthcareProfessional [1]`; `Referral.status` | `HealthcareProfessional.practisesAtClinic()`, `isExternal()` (internal or external referrer) | `referrals.issued_by_professional_id NOT NULL`; `Referral.draft` and `Referral.received` require it |
-| 3 | A referral requests a specialty or a professional | `Referral` | `Referral.requestedSpecialty : MedicalSpecialty [0..1]`, `Referral.requestedProfessional : HealthcareProfessional [0..1]`, `Referral.status` (a `DRAFT` may still lack both) | none needed | Schema CHECK on `referrals`; `Referral.submit` refuses a draft without a request |
-| 4 | An appointment lies within the professional's availability | `Appointment` (and `TimeSlot`) | `Appointment.timeSlot [0..1]`, `Appointment.professional [0..1]`, `Appointment.date`, `startTime`, `endTime`; `TimeSlot.professional [1]`, `TimeSlot.date`, `startTime`, `endTime`, `TimeSlot.availability [0..1]`; `Availability.professional`, `fromDate`, `toDate`, `startTime`, `endTime` | `Availability.computeSlotPeriods() : SlotPeriod [*]` (the periods the pattern generates, with `SlotPeriod.date`, `start`, `end`) | Composite FK and the within-slot triggers (appointment inside its slot, same professional). A slot imported from CSV has no `Availability`: the slot itself is then the professional's availability. |
-| 5 | No double-booking of a professional | `HealthcareProfessional` (or `Appointment`) | `HealthcareProfessional.timeSlots [*]`, `TimeSlot.occupant : Appointment [0..1]`; or `Appointment.professional`, `date`, `startTime`, `endTime`, `status` | `TimeSlot.overlaps(d, start, end)`, `Appointment.isActive()` (Requested, Confirmed, Arrived) | Slot no-overlap triggers + UNIQUE `appointments.time_slot_id` |
-| 6 | No double-booking of a resource beyond its quantity | `Resource` | `Resource.quantity`, `Resource.allocated : Appointment [*]`; `Appointment.serviceType`, `Appointment.timeSlot`, `Appointment.status`; `ServiceType.requirements : ResourceRequirement [*]`, `ResourceRequirement.resource`, `ResourceRequirement.quantityNeeded` | `ServiceType.getQuantityNeeded(r)`, `Resource.hasCapacity(ts, q, booking)`, `TimeSlot.overlaps(...)`, `Appointment.isActive()` | Application only at booking time (`Resource.hasCapacity`, re-checked with `AppointmentMapper.quantityInUse` in the transaction); the DB guards later quantity changes |
+- **Rule 5** uses `Appointment.allInstances()`, because the DCD has no association from `HealthcareProfessional` to `Appointment`.
+- **Rule 4** uses the query `Availability.computeSlotPeriods()` for the recurrence pattern. A slot imported from CSV, which has no `Availability`, counts as availability.
+- **Rule 2** has no exception. The unused public `Referral` constructor that can omit the referring professional is reported in `OCL-EXPLANATION.md`.
+- **Rules 1 and 3** state their lifecycle qualification: a pending appointment request has no times, and a DRAFT referral is never stored.
+- **Dates and times** are compared as ordered values, and intervals are half-open.
 
-Points to settle in Task 9 (no change was made in Task 8):
-
-- `HealthcareProfessional` has no navigable association to its appointments; rule 5 navigates through `timeSlots.occupant`, or uses `Appointment.allInstances()`.
-- Rule 4 has no stored day-of-week on `TimeSlot`; use `Availability.computeSlotPeriods()` (an existing query) rather than inventing an attribute.
-- `Referral` can be built with no referring professional through the unused public constructor `Referral(String, LocalDate, String, Patient, MedicalSpecialty, HealthcareProfessional)` and `Referrals.record(...)`, which nothing in the program calls. Rule 2 holds for every referral the program creates or stores.
+No class, attribute or association was added to the diagrams for the OCL.
 
 ## Regenerating
 
@@ -108,7 +102,7 @@ plantuml -DPLANTUML_LIMIT_SIZE=16384 -tpng Use-Case-Diagram-Iteration-III.puml S
 
 PlantUML needs Graphviz. The PNGs in the repository were rendered with PlantUML 1.2020.02 (the version installed in the build environment).
 
-## Known gaps (not fixed in Task 8)
+## Known gaps
 
 - Use cases not implemented or partial: see the table above.
 - No operation contracts yet for the operations added in Iteration III (listed at the end of `System-sequence-diagrams/Operation-contracts.md`).

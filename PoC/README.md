@@ -321,6 +321,18 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
 - iCal export in `ats.controller` (`CalendarExportTest`): the three filters and their order, statuses,
   changes made by another program, confidential data in every mode, roles, no database change
 
+## Business rules (OCL)
+The six business rules of p03.iter3.pdf are written in OCL in
+`Iteration-III/OCL/AppointmentTrackingSystem.ocl`. `Iteration-III/OCL/OCL-EXPLANATION.md` lists,
+for each rule, the Java check, mapper check, SQLite CHECK or trigger, and transaction that
+enforces it:
+- start before end;
+- referring professional;
+- requested specialty or professional;
+- within the professional's availability;
+- no double-booked professional;
+- no resource used beyond its quantity.
+
 ## How persistence works
 - **Data Mapper** (`ats.persistence`): one mapper per aggregate does all the SQL. The domain
   classes (`ats.domain`) contain no SQL and no `java.sql` import.
@@ -371,8 +383,12 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
 - No real authentication (see Users and roles). The console creates no patient accounts; the
   Clinic Administrator account comes only from the `--setup-clinic-admin` demo option.
 - Not implemented: Request Appointment by a patient (so the pending list holds the follow-up
-  requests), no-show, setting a referral to COMPLETED or CANCELLED, View Activity Log.
-  Prescriptions, payments and invoices are excluded from Iteration III.
+  requests), Register Patient (the three patients come from the starting data), Manage Healthcare
+  Professionals and Manage Clinic Locations (they come from the starting data and the CSV import),
+  no-show, setting a referral to COMPLETED or CANCELLED, View Activity Log (the log is stored but
+  has no menu option). Prescriptions, payments and invoices are excluded from Iteration III.
+- Partly implemented: View Clinical Record (option 9 shows one consultation, not the whole record);
+  an existing availability cannot be changed or deleted.
 - Updating or retiring a resource is not implemented: the schema has no retired status and the
   contracts define no such operation. A resource used by appointments or requirements is never
   deleted. A later version could add a `retired` column (excluded from new requirements and

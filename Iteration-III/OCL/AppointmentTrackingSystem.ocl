@@ -1,0 +1,197 @@
+-- =============================================================================
+-- Appointment Tracking System - OCL constraints (SOEN 342, Iteration III)
+--
+-- The six business rules of p03.iter3.pdf ("Formal Specifications"), written
+-- against the Iteration III design class diagram
+-- (Class-diagram/Design-class-diagram.puml, package ats.domain).
+-- Explanation: OCL-EXPLANATION.md. Validation: OCL-VALIDATION.md.
+--
+-- Notation: OCL 2 as taught in the course (context, inv, def, self, implies,
+-- forAll, exists, select, collect, sum, let). Every class, attribute,
+-- association end and enumeration literal used below is in the DCD.
+--
+-- Value types (DCD: LocalDate, LocalTime). Dates and times are totally ordered
+-- values compared with =, <>, <, <=, >, >=. A time can be read as the number
+-- of minutes since midnight and a date as a day number; no other date or time
+-- operation is used.
+--
+-- Time intervals are half-open: [startTime, endTime). 09:00-09:30 and
+-- 09:30-10:00 do not overlap (p03.iter3.pdf, footnote 1).
+--
+-- The helper definitions (def) below are not business rules. They name
+-- sub-expressions that several rules share.
+-- =============================================================================
+
+package ats::domain
+
+-- -----------------------------------------------------------------------------
+-- Helper definitions
+-- -----------------------------------------------------------------------------
+
+context Appointment
+-- H1. The appointment has a date, a start time and an end time. A pending
+-- request (Request Appointment, follow-up of CO12) has none of them yet.
+def: isScheduled : Boolean =
+    not self.date.oclIsUndefined()
+    and not self.startTime.oclIsUndefined()
+    and not self.endTime.oclIsUndefined()
+
+context Appointment
+-- H2. A booked appointment: confirmed, arrived, completed or no-show. These
+-- are the statuses that always hold a time slot (schema.sql CHECK on
+-- appointments) and the "booked" appointments of the iCalendar export.
+def: isBooked : Boolean =
+    self.status = AppointmentStatus::CONFIRMED
+    or self.status = AppointmentStatus::ARRIVED
+    or self.status = AppointmentStatus::COMPLETED
+    or self.status = AppointmentStatus::NO_SHOW
+
+context Appointment
+-- H3. The appointment occupies its professional's time: it is not cancelled
+-- and it has a professional, a date and times. Includes a REQUESTED
+-- appointment that already holds a slot (UC1 before confirmation) and the
+-- completed / no-show history, which keeps its slot. Excludes cancelled
+-- appointments (they release their slot, CO29) and unscheduled requests.
+def: reservesProfessionalTime : Boolean =
+    self.status <> AppointmentStatus::CANCELLED
+    and not self.professional.oclIsUndefined()
+    and self.isScheduled
+
+context Appointment
+-- H4. The appointment counts against resource capacity: it is requested,
+-- confirmed or arrived (the statuses of Appointment.isActive()) and has a
+-- date and times. Cancelled, completed and no-show appointments keep their
+-- allocation as history but no longer use capacity (CO29, D-09).
+def: usesResourceCapacity : Boolean =
+    (self.status = AppointmentStatus::REQUESTED
+     or self.status = AppointmentStatus::CONFIRMED
+     or self.status = AppointmentStatus::ARRIVED)
+    and self.isScheduled
+
+context Appointment
+-- H5. Half-open overlap of two appointments on the same date: each one
+-- starts strictly before the other one ends.
+def: overlapsWith(other : Appointment) : Boolean =
+    self.date = other.date
+    and self.startTime < other.endTime
+    and other.startTime < self.endTime
+
+context Resource
+-- H6. Units of this resource that appointment a uses: the quantityNeeded of
+-- the requirement of a's service type for this resource (0 if none). Same
+-- value as the DCD query ServiceType::getQuantityNeeded(r). The allocated
+-- quantity is not stored (schema.sql, appointment_resources; D-09).
+def: unitsUsedBy(a : Appointment) : Integer =
+    a.serviceType.requirements
+        ->select(rr : ResourceRequirement | rr.resource = self)
+        ->collect(rr : ResourceRequirement | rr.quantityNeeded)
+        ->sum()
+
+-- -----------------------------------------------------------------------------
+-- Rule 1. "Every appointment must have a start time earlier than its end time."
+-- Lifecycle reading: a pending request has no times yet. Start and end are
+-- set together, a booked appointment always has them, and whenever an
+-- appointment has them the start is strictly earlier than the end.
+-- -----------------------------------------------------------------------------
+context Appointment
+inv R1_AppointmentStartsBeforeItEnds:
+    (self.startTime.oclIsUndefined() = self.endTime.oclIsUndefined())
+    and (self.isBooked implies self.isScheduled)
+    and ((not self.startTime.oclIsUndefined() and not self.endTime.oclIsUndefined())
+         implies self.startTime < self.endTime)
+
+-- -----------------------------------------------------------------------------
+-- Rule 2. "Every referral must identify a referring professional."
+-- No exception: drafts, internal (UC3) and external referrals included.
+-- -----------------------------------------------------------------------------
+context Referral
+inv R2_ReferralIdentifiesReferringProfessional:
+    not self.issuedBy.oclIsUndefined()
+
+-- -----------------------------------------------------------------------------
+-- Rule 3. "Every referral must identify a requested specialty or professional."
+-- Inclusive or: a specialty, a professional, or both. Lifecycle reading: a
+-- DRAFT referral is being written (UC3 between CO14 and CO18) and is never
+-- stored; every submitted referral (OPEN, SCHEDULED, COMPLETED, CANCELLED)
+-- must satisfy the rule.
+-- -----------------------------------------------------------------------------
+context Referral
+inv R3_ReferralIdentifiesRequestedSpecialtyOrProfessional:
+    self.status <> ReferralStatus::DRAFT
+    implies (not self.requestedSpecialty.oclIsUndefined()
+             or not self.requestedProfessional.oclIsUndefined())
+
+-- -----------------------------------------------------------------------------
+-- Rule 4. "A booked appointment must be within the availability period of the
+-- professional's schedule."
+-- The professional's schedule is the set of time slots they are available
+-- during (HealthcareProfessional.timeSlots). A booked appointment, or a request
+-- that already holds a slot, lies inside its slot: same professional, same
+-- date, slot start <= appointment start, appointment end <= slot end. A slot
+-- generated by an Availability must also lie inside one of the periods that
+-- the Availability generates for that date (computeSlotPeriods() applies the
+-- date range and the daily, weekly or monthly pattern). A slot imported from
+-- CSV has no Availability (CO26) and is itself the availability period.
+-- -----------------------------------------------------------------------------
+context Appointment
+inv R4_BookedAppointmentWithinProfessionalAvailability:
+    (self.isBooked
+     or (self.status = AppointmentStatus::REQUESTED and not self.timeSlot.oclIsUndefined()))
+    implies
+    (not self.timeSlot.oclIsUndefined()
+     and self.isScheduled
+     and self.timeSlot.professional = self.professional
+     and self.date = self.timeSlot.date
+     and self.timeSlot.startTime <= self.startTime
+     and self.endTime <= self.timeSlot.endTime
+     and (self.timeSlot.availability.oclIsUndefined()
+          or (self.timeSlot.availability.professional = self.professional
+              and self.timeSlot.availability.computeSlotPeriods()
+                    ->exists(p : SlotPeriod |
+                         p.date = self.date
+                         and p.start <= self.startTime
+                         and self.endTime <= p.end))))
+
+-- -----------------------------------------------------------------------------
+-- Rule 5. "A professional may not be double booked." (No two distinct
+-- appointments for a given professional may overlap.)
+-- Scope: all Appointment objects of the system (Appointment.allInstances());
+-- the DCD has no HealthcareProfessional -> Appointment association. Only
+-- appointments that occupy the professional's time are compared (H3).
+-- Different slots that overlap are caught because the appointments' own
+-- dates and times are compared, not their slots.
+-- -----------------------------------------------------------------------------
+context HealthcareProfessional
+inv R5_ProfessionalIsNotDoubleBooked:
+    let bookings : Set(Appointment) =
+        Appointment.allInstances()
+            ->select(a : Appointment | a.professional = self and a.reservesProfessionalTime)
+    in
+    bookings->forAll(a1, a2 : Appointment | a1 <> a2 implies not a1.overlapsWith(a2))
+
+-- -----------------------------------------------------------------------------
+-- Rule 6. "No resources may be double booked."
+-- A resource is a pool of quantity identical units. At every moment, the
+-- units used by the appointments that are actually allocated this resource
+-- (Resource.allocated) and that use capacity (H4) must not exceed quantity.
+-- Usage only rises when an appointment starts, so it is enough to check the
+-- start time of each such appointment a: the appointments in progress at that
+-- moment are those b on the same date with b.startTime <= a.startTime <
+-- b.endTime (half-open). Appointments that merely overlap a, but not each
+-- other, are not added together.
+-- -----------------------------------------------------------------------------
+context Resource
+inv R6_ResourceIsNotDoubleBooked:
+    let active : Set(Appointment) =
+        self.allocated->select(a : Appointment | a.usesResourceCapacity)->asSet()
+    in
+    active->forAll(a : Appointment |
+        active->select(b : Appointment |
+                    b.date = a.date
+                    and b.startTime <= a.startTime
+                    and a.startTime < b.endTime)
+              ->collect(b : Appointment | self.unitsUsedBy(b))
+              ->sum()
+        <= self.quantity)
+
+endpackage
