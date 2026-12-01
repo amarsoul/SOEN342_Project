@@ -3,6 +3,9 @@
 ' Source of truth: the Java code in PoC/src/ats (checked with javap on the compiled classes).
 ' Shown: every production class except private helper types (Console.RowPlan, Console.Step,
 ' Mapper.RowReader, SchemaInstaller.SchemaObject/State) and the Menu.EndOfInput signal.
+' Task 12: updated for Register Patient (Task 10) and Request Appointment (Task 11): the records
+' Console.NewPatient, Console.PatientRegistration and Patients.Details, PatientMapper in its own box,
+' Appointment.slotReserved (memory only, derived from the stored row; not a column).
 ' Trivial getters/setters, constructors, restore(...) factories, toString/equals/hashCode are omitted.
 ' Associations come from Java fields (navigability = the class that holds the reference);
 ' dashed arrows are dependencies (parameter, local variable or creation, no field).
@@ -46,6 +49,9 @@ package "ats.controller" {
     - rescheduleSlot : TimeSlot [0..1]
     - freedSlots : Map<String, String>
     - unansweredOffers : Map<String, Set<Long>>
+    - currentRequest : Appointment [0..1]
+    - requestProposedSlots : Set<String>
+    - requestNoSlots : boolean
     --
     + {static} open(db : Database, username : String) : Console
     .. UC1 Book Appointment / UC4 ..
@@ -66,6 +72,10 @@ package "ats.controller" {
     .. accounts and arrival ..
     + switchUser(newUsername : String) : UserAccount
     + createProfessionalAccount(professionalId : String, newUsername : String) : UserAccount
+    .. Register Patient (Task 10) ..
+    + requirePatientRegistrationAccess()
+    + registerPatient(form : NewPatient) : PatientRegistration
+    .. arrival ..
     + findTodaysAppointments(patientId : String) : List<Appointment>
     + registerArrival(appointmentNumber : String) : String
     .. UC2 Record Consultation ..
@@ -92,11 +102,22 @@ package "ats.controller" {
     + selectSlotForPending(slotId : String) : String
     + confirmPendingAppointment() : String
     + rejectPendingAppointment() : String
+    + cancelPendingSelection()
     + cancelAppointment(appointmentNumber : String) : FreedSlot
     + startReschedule(appointmentNumber : String) : String
     + searchRescheduleSlots(fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
     + selectRescheduleSlot(slotId : String) : String
     + confirmReschedule() : FreedSlot
+    + cancelReschedule()
+    .. Request Appointment (Task 11) ..
+    + requireAppointmentRequestAccess()
+    + requestsForOwnPatient() : boolean
+    + startAppointmentRequest(patientId : String) : String
+    + searchAppointmentRequestSlots(serviceTypeId : String, fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
+    + selectAppointmentRequestSlot(slotId : String) : String
+    + submitAppointmentRequest() : String
+    + cancelAppointmentRequest()
+    + addRequestToWaitingList(reason : String, priority : Priority, professionalId : String) : WaitingListEntry
     .. waiting list ..
     + requestWaitingListPlacement(patientId, professionalId, specialtyId, serviceTypeId, fromDate, toDate, reason, priority) : WaitingListEntry
     + addToWaitingList(reason : String, priority : Priority, professionalId : String) : WaitingListEntry
@@ -126,6 +147,15 @@ package "ats.controller" {
     professionalId, clinicalReason : String
     priority : Priority
     dateIssued : LocalDate
+  }
+  class "Console.NewPatient" as NewPatient <<record>> {
+    firstName, lastName : String
+    dateOfBirth : LocalDate
+    phone, insuranceNumber, address, username : String [0..1]
+  }
+  class "Console.PatientRegistration" as PatientRegistration <<record>> {
+    patientId, recordNumber, summary : String
+    username : String [0..1]
   }
   class "Console.FreedSlot" as FreedSlot <<record>> {
     appointment : Appointment
@@ -177,6 +207,16 @@ package "ats.domain" {
   class Patients {
     + search(criteria : String) : List<Patient>
     + find(patientId : String) : Patient
+    + findByInsuranceNumber(insuranceNumber : String) : Patient [0..1]
+    + highestNumber() : int
+    + nextPatientId(storedHighest : int) : String
+    + newPatient(patientId : String, d : Details) : Patient
+  }
+  class "Patients.Details" as PatientDetails <<record>> {
+    firstName, lastName : String
+    dateOfBirth : LocalDate
+    phone, insuranceNumber, address : String [0..1]
+    + {static} of(firstName, lastName, phone, dateOfBirth, insuranceNumber, address) : Details
   }
   class HealthcareProfessionals {
     + find(id : String) : HealthcareProfessional
@@ -186,6 +226,7 @@ package "ats.domain" {
   class Appointments {
     + makeAppointment(p : Patient, by : UserAccount) : Appointment
     + nextAppointmentNumber() : String
+    + nextAppointmentNumber(storedHighest : int) : String
     + findPending(current : Appointment) : List<Appointment>
     + findFor(p : Patient, d : LocalDate) : List<Appointment>
   }
@@ -235,6 +276,7 @@ package "ats.domain" {
     - patientId : String {unique}
     - dateOfBirth : LocalDate [0..1]
     - insuranceNumber : String [0..1]
+    - address : String [0..1]
     + addReferral(r : Referral)
     + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
     + matches(criteria : String) : boolean
@@ -334,6 +376,7 @@ package "ats.domain" {
     - preferredTimeFrame : String [0..1]
     - arrivalTime : LocalDateTime [0..1]
     - additionalNotes : String [0..1]
+    - slotReserved : boolean {memory only, not a column}
     + specifyService(st : ServiceType, from : LocalDate, to : LocalDate)
     + selectSlot(ts : TimeSlot) : boolean
     + rejectionReason(ts : TimeSlot) : String
@@ -344,6 +387,10 @@ package "ats.domain" {
     + arrive(time : LocalDateTime)
     + isActive() : boolean
     + isPendingRequest() : boolean
+    + markSlotReserved()
+    + hasReservedSlot() : boolean
+    + releaseSlot()
+    - releaseReservation()
     + {static} followUp(p, requestedBy, st, timeFrame, c : Consultation) : Appointment
   }
   enum AppointmentStatus {
@@ -538,12 +585,27 @@ package "ats.persistence" {
   }
   class AppointmentMapper {
     + insert(a : Appointment)
+    + markArrived(a : Appointment, arrivalTime : LocalDateTime) : boolean
+    + isStillPending(a : Appointment) : boolean
+    + confirmPending(a : Appointment) : boolean
+    + rejectPending(a : Appointment, expectedSlot : TimeSlot [0..1]) : boolean
+    + isReservedRequestUnchanged(a : Appointment) : boolean
+    + allocatedResourceIds(a : Appointment) : Set<Long>
+    + confirmReservedRequest(a : Appointment) : boolean
+    + highestNumber() : int
+    + isSlotOccupied(ts : TimeSlot) : boolean
     + cancel(a, status, freed : TimeSlot) : boolean
     + reschedule(a : Appointment, ts : TimeSlot) : boolean
     + quantityInUse(r : Resource, ts : TimeSlot, except : Appointment) : int
     + findCalendarEvents(s : CalendarExportSelection, from : LocalDate) : List<CalendarEvent>
   }
-  class "PatientMapper, StaffMapper,\nProfessionalMapper, UserAccountMapper,\nLocationMapper, SpecialtyMapper,\nServiceTypeMapper, ResourceMapper,\nAvailabilityMapper, TimeSlotMapper,\nReferralMapper, WaitingListMapper,\nClinicalRecordMapper, ConsultationMapper,\nDiagnosisMapper, ActivityLogMapper" as OtherMappers <<16 classes>>
+  class PatientMapper {
+    + insert(p : Patient)
+    + exists(patientId : String) : boolean
+    + highestNumber() : int
+    + findByInsuranceNumber(insuranceNumber : String) : String [0..1]
+  }
+  class "StaffMapper, ProfessionalMapper,\nUserAccountMapper, LocationMapper,\nSpecialtyMapper, ServiceTypeMapper,\nResourceMapper, AvailabilityMapper,\nTimeSlotMapper, ReferralMapper,\nWaitingListMapper, ClinicalRecordMapper,\nConsultationMapper, DiagnosisMapper,\nActivityLogMapper" as OtherMappers <<15 classes>>
   class SchemaInstaller {
     + {static} SCHEMA_VERSION : int
     + ensureSchema() : Result
@@ -570,6 +632,10 @@ Console ..> ImportReport : <<create>>
 Console ..> Preview : <<create>>
 Console ..> ReferralView : <<create>>
 Console ..> ExternalReferral
+Console ..> NewPatient
+Console ..> PatientRegistration : <<create>>
+Console ..> PatientDetails : <<create>> Details.of
+Patients ..> PatientDetails
 Console ..> CsvFile : <<use>>
 Console ..> CalendarExportSelection
 ReferralWarning --|> DomainException
@@ -686,6 +752,7 @@ DataLoader ..> Registries : <<create>>
 Mappers "1" *--> "17" Mapper
 Mapper "*" --> "1\ndb" Database
 Mapper <|-- AppointmentMapper
+Mapper <|-- PatientMapper
 Mapper <|-- OtherMappers
 Mapper ..> DomainObject : maps rows to/from
 AppointmentMapper ..> CalendarEvent : <<create>>
@@ -703,11 +770,32 @@ note top of Console
   the domain objects and saves them through the mappers inside
   one Database transaction. No SQL is written in the controller
   or in ats.domain (ats.domain imports no java.sql or persistence type).
+  Session state only (never stored): currentAppointment, currentAvailability,
+  arrivalPatient, currentPending, currentReschedule, rescheduleSlot,
+  currentRequest, requestProposedSlots, requestNoSlots. A request is
+  stored only when submitAppointmentRequest() commits.
+end note
+note bottom of UserAccount
+  A PATIENT account (optional in Register Patient) refers to its
+  Patient through person; Patient holds no account reference.
+  The account is chosen with the demo selector (--user, option 10):
+  no password, not authentication.
 end note
 note bottom of CalendarGateway
   Gateway: the controller depends only on this interface.
   IcsCalendarGateway writes an RFC 5545 .ics file (own IcsWriter,
   no external library). One-way file export, no live calendar link.
+end note
+note right of Appointment
+  Two forms of a pending request (status REQUESTED, no appointmentNumber):
+  (A) patient request (Request Appointment, Task 11): has a TimeSlot, professional,
+      date, times and Is-allocated Resources; the row holds the slot in SQLite.
+      slotReserved is true (set by markSlotReserved after the COMMIT, or by restore
+      for a stored REQUESTED row with a slot). It is NOT a column.
+  (B) follow-up request (CO12): no TimeSlot, professional, date or times;
+      staff choose a slot in Confirm Pending Appointment.
+  releaseSlot() never frees a reserved slot; only reject() after the stored
+  rejection does (releaseReservation).
 end note
 note bottom of DomainObject
   dbId = SQLite surrogate key (id INTEGER PRIMARY KEY), assigned by the

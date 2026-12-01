@@ -1,0 +1,87 @@
+@startuml Submit-Appointment-Request
+' Iteration III (Task 12): design of CO41 submitAppointmentRequest(), as implemented in
+' Console.submitAppointmentRequest() and Console.recheckBooking(a, ts). Messages are the Java calls.
+' Before this operation, CO40 (selectAppointmentRequestSlot) held ts in memory only.
+hide footbox
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+skinparam ParticipantPadding 8
+skinparam noteBorderThickness 0.5
+title CO41: submitAppointmentRequest() - Request Appointment (Iteration III)
+participant "__:Console__" as Console
+participant "__a:Appointment__" as a
+participant "__:ActivityLog__" as Log
+participant "__:Appointments__" as Appts
+participant "__:Database__" as DB
+participant "__:TimeSlotMapper__" as TM
+participant "__:AppointmentMapper__" as AM
+participant "__:WaitingListMapper__" as WM
+participant "__:ServiceTypeMapper__" as SM
+participant "__:ReferralMapper__" as RM
+participant "__:ActivityLogMapper__" as LM
+[-> Console : submitAppointmentRequest()
+note left of Console : By Controller
+Console -> Console : a := requireRequest()
+note right of Console : a = currentRequest (session state)
+Console -> Console : requestPatient(a.getPatient().getPatientId())
+note right of Console : the current account may still\nrequest for this patient
+Console -> a : ts := getTimeSlot()
+note right of a : must not be null; ts.getOffer() must be null
+Console -> a : referral := getReferral()
+Console -> Log : entry := newEntry(u, "request appointment", "Appointment", p)
+Console -> DB : inTransaction(work)
+activate DB
+group work, run by Database inside the transaction (Console code)
+note right of DB : BEGIN IMMEDIATE
+group recheckBooking(a, ts)
+  Console -> TM : exists(ts)
+  Console -> AM : isSlotOccupied(ts)
+  Console -> WM : isOfferedToAnotherPatient(ts, p)
+  Console -> WM : offerOf(ts)
+  note right of WM : checkStoredOffer: stored offer\n= offer known in memory
+  Console -> SM : requirementsOf(st)
+  note right of SM : checkRequirementsUnchanged\n(st = a.getServiceType())
+  loop each ResourceRequirement rr of st
+    Console -> AM : quantityInUse(rr.resource, ts)
+    Console -> AM : quantity(rr.resource)
+    note right of AM : in use + quantityNeeded\n<= quantity
+  end
+end
+Console -> WM : offerOf(ts)
+note right of WM : must be null
+opt referral != null
+  Console -> RM : isActive(referral)
+  note right of RM : still OPEN or SCHEDULED
+end
+Console -> AM : insert(a)
+note right of AM
+  INSERT appointments row: status REQUESTED,
+  appointment_number NULL, patient, booked_by,
+  service, professional, time_slot_id = ts,
+  referral, preferred time frame, date, times;
+  then one appointment_resources row per
+  resource of a; a gets its dbId
+end note
+Console -> LM : insert(entry)
+end
+alt every check passed
+  DB --> Console : COMMIT
+  deactivate DB
+  Console -> a : markSlotReserved()
+  note right of a : slotReserved := true\n(memory only, not a column)
+  Console -> Appts : register(a)
+  Console -> Log : add(entry)
+  Console -> Console : currentRequest := null;\nrequestProposedSlots.clear()
+  [<-- Console : "Appointment request submitted. Status: REQUESTED. ..."\n(date, time, service, professional, location; no number)
+else a check fails or an insert is refused (UNIQUE slot, trigger)
+  activate DB
+  DB --> Console : ROLLBACK (no row, no allocation, no log entry), exception
+  deactivate DB
+  Console -> Console : recover(e)
+  note right of Console : every registry reloaded; currentRequest := null\n(the slot held in memory is gone with it)
+  [<-- Console : DomainException (reason)
+end
+note over a : The referral, if any, is NOT set to SCHEDULED here:\nthat happens when staff confirm the request (CO48).
+@enduml

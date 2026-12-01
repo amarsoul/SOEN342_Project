@@ -1,0 +1,230 @@
+@startuml DCD-Patient-Requests-Iteration-III
+' GENERATED view of Class-diagram/Design-class-diagram.puml (the authoritative, integrated DCD).
+' Class blocks and relationships are copied from it; classes shown with a name only are context
+' from other views. Do not edit by hand: change the integrated diagram, then regenerate.
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classFontStyle bold
+skinparam ArrowFontSize 10
+skinparam packageStyle folder
+skinparam nodesep 45
+skinparam ranksep 60
+title Design Class Diagram (Iteration III) - View: Request Appointment and Confirm Pending Appointment (Task 11)\n(patient request with a reserved slot; follow-up request without a slot)
+
+package "ats.controller" {
+  class Console <<facade controller>> {
+      + {static} DEFAULT_CALENDAR_FILE : String
+      - currentUser : UserAccount
+      - currentPending : Appointment [0..1]
+      - currentRequest : Appointment [0..1]
+      - requestProposedSlots : Set<String>
+      - requestNoSlots : boolean
+      --
+      + {static} open(db : Database, username : String) : Console
+      .. pending, cancel, reschedule ..
+      + listPendingAppointments() : List<Appointment>
+      + selectPendingAppointment(position : int) : String
+      + searchSlotsForPending() : List<TimeSlot>
+      + selectSlotForPending(slotId : String) : String
+      + confirmPendingAppointment() : String
+      + rejectPendingAppointment() : String
+      + cancelPendingSelection()
+      + cancelAppointment(appointmentNumber : String) : FreedSlot
+      + startReschedule(appointmentNumber : String) : String
+      + searchRescheduleSlots(fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
+      + selectRescheduleSlot(slotId : String) : String
+      + confirmReschedule() : FreedSlot
+      + cancelReschedule()
+      .. Request Appointment (Task 11) ..
+      + requireAppointmentRequestAccess()
+      + requestsForOwnPatient() : boolean
+      + startAppointmentRequest(patientId : String) : String
+      + searchAppointmentRequestSlots(serviceTypeId : String, fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
+      + selectAppointmentRequestSlot(slotId : String) : String
+      + submitAppointmentRequest() : String
+      + cancelAppointmentRequest()
+      + addRequestToWaitingList(reason : String, priority : Priority, professionalId : String) : WaitingListEntry
+    }
+}
+package "ats.domain" {
+  class Appointment {
+      - appointmentNumber : String [0..1] {unique}
+      - status : AppointmentStatus
+      - date : LocalDate [0..1]
+      - startTime : LocalTime [0..1]
+      - endTime : LocalTime [0..1]
+      - preferredTimeFrame : String [0..1]
+      - arrivalTime : LocalDateTime [0..1]
+      - additionalNotes : String [0..1]
+      - slotReserved : boolean {memory only, not a column}
+      + specifyService(st : ServiceType, from : LocalDate, to : LocalDate)
+      + selectSlot(ts : TimeSlot) : boolean
+      + rejectionReason(ts : TimeSlot) : String
+      + confirm(number : String)
+      + reject()
+      + cancel() : TimeSlot [0..1]
+      + moveTo(ts : TimeSlot) : TimeSlot
+      + arrive(time : LocalDateTime)
+      + isActive() : boolean
+      + isPendingRequest() : boolean
+      + markSlotReserved()
+      + hasReservedSlot() : boolean
+      + releaseSlot()
+      - releaseReservation()
+      + {static} followUp(p, requestedBy, st, timeFrame, c : Consultation) : Appointment
+    }
+  enum AppointmentStatus {
+      REQUESTED
+      CONFIRMED
+      ARRIVED
+      COMPLETED
+      CANCELLED
+      NO_SHOW
+    }
+  class TimeSlot {
+      - id : String {unique}
+      - date : LocalDate
+      - startTime : LocalTime
+      - endTime : LocalTime
+      - isAvailable : boolean
+      + overlaps(d : LocalDate, start : LocalTime, end : LocalTime) : boolean
+      + isBookable(st : ServiceType, booking : Appointment) : boolean
+      + getDurationMinutes() : long
+      + hold()
+      + release()
+    }
+  class Patient {
+      - patientId : String {unique}
+      - dateOfBirth : LocalDate [0..1]
+      - insuranceNumber : String [0..1]
+      - address : String [0..1]
+      + addReferral(r : Referral)
+      + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
+      + matches(criteria : String) : boolean
+    }
+  class UserAccount {
+      - username : String {unique}
+      - role : String
+      + role() : Role
+      + hasClinicalAccess() : boolean
+    }
+  class ServiceType {
+      - id : String {unique}
+      - name : String
+      - durationMinutes : int
+      - requiresReferral : boolean
+      + addProvider(hp : HealthcareProfessional)
+      + addRequirement(r : Resource, quantityNeeded : int)
+      + setRequirement(r : Resource, quantityNeeded : int)
+      + getQuantityNeeded(r : Resource) : int
+    }
+  class HealthcareProfessional {
+      - id : String {unique}
+      - licenceNumber : String [0..1]
+      - profession : String
+      - external : boolean
+      - practiceAddress : String [0..1]
+      + practisesAtClinic() : boolean
+      + practisesAt(cl : ClinicLocation) : boolean
+      + specializesIn(ms : MedicalSpecialty) : boolean
+      + provides(st : ServiceType) : boolean
+      + getMainSpecialty() : MedicalSpecialty
+      + createAvailability() : Availability
+      + getBookableSlots(from : LocalDate, to : LocalDate, st : ServiceType, booking : Appointment) : List<TimeSlot>
+      + overlapsExistingSlot(p : SlotPeriod) : boolean
+      + {static} externalPhysician(id, licence, first, last, address : String) : HealthcareProfessional
+    }
+  class Referral {
+      - referralNumber : String [0..1] {unique}
+      - dateIssued : LocalDate
+      - clinicalReason : String [0..1]
+      - status : ReferralStatus
+      - priority : Priority [0..1]
+      + {static} draft(p : Patient, issuedBy : HealthcareProfessional, d : LocalDate) : Referral
+      + {static} received(p, physician, recordedBy, ms, hp, reason, priority, d) : Referral
+      + enterDetails(reason : String, p : Priority)
+      + submit(number : String)
+      + isValidFor(ms : MedicalSpecialty, hp : HealthcareProfessional) : boolean
+      + markScheduled()
+      + isActive() : boolean
+    }
+  class Resource {
+      - name : String {unique}
+      - quantity : int
+      - type : ResourceType
+      + allocate(a : Appointment)
+      + deallocate(a : Appointment)
+      + hasCapacity(ts : TimeSlot, q : int, booking : Appointment) : boolean
+    }
+  class Appointments {
+      + makeAppointment(p : Patient, by : UserAccount) : Appointment
+      + nextAppointmentNumber() : String
+      + nextAppointmentNumber(storedHighest : int) : String
+      + findPending(current : Appointment) : List<Appointment>
+      + findFor(p : Patient, d : LocalDate) : List<Appointment>
+    }
+  class WaitingListEntry
+  class Consultation
+  class Registries
+  enum Priority
+}
+package "ats.persistence" {
+  class AppointmentMapper {
+      + insert(a : Appointment)
+      + markArrived(a : Appointment, arrivalTime : LocalDateTime) : boolean
+      + isStillPending(a : Appointment) : boolean
+      + confirmPending(a : Appointment) : boolean
+      + rejectPending(a : Appointment, expectedSlot : TimeSlot [0..1]) : boolean
+      + isReservedRequestUnchanged(a : Appointment) : boolean
+      + allocatedResourceIds(a : Appointment) : Set<Long>
+      + confirmReservedRequest(a : Appointment) : boolean
+      + highestNumber() : int
+      + isSlotOccupied(ts : TimeSlot) : boolean
+      + cancel(a, status, freed : TimeSlot) : boolean
+      + reschedule(a : Appointment, ts : TimeSlot) : boolean
+      + quantityInUse(r : Resource, ts : TimeSlot, except : Appointment) : int
+      + findCalendarEvents(s : CalendarExportSelection, from : LocalDate) : List<CalendarEvent>
+    }
+  abstract class Mapper {
+      # db : Database
+    }
+  class Database
+}
+
+' relationships (copied)
+Console "1" --> "1\ndb" Database
+Console "1" --> "1\nreg" Registries
+Registries "1" *--> "1" Appointments
+Appointments "1" o--> "*\nappointments" Appointment
+HealthcareProfessional "1\nprofessional" <--> "*\ntimeSlots" TimeSlot
+TimeSlot "0..1\ntimeSlot" <--> "0..1\noccupant" Appointment
+TimeSlot "0..1\nofferedSlot" <--> "0..1\noffer" WaitingListEntry
+ServiceType "*" --> "*\nproviders" HealthcareProfessional
+Resource "*\nresources" <--> "*\nallocated" Appointment
+Appointment "*" --> "1\npatient" Patient
+Appointment "*" --> "1\nbookedBy" UserAccount
+Appointment "*" --> "1\nserviceType" ServiceType
+Appointment "*" --> "0..1\nprofessional" HealthcareProfessional
+Appointment "*\nappointments" <--> "0..1\nreferral" Referral
+Appointment --> AppointmentStatus
+Patient "1\npatient" <--> "*\nreferrals" Referral
+Referral "*" --> "1\nissuedBy" HealthcareProfessional
+Referral "*" --> "0..1\nrequestedProfessional" HealthcareProfessional
+Referral "*" --> "0..1\nrecordedBy" UserAccount
+Referral --> Priority
+Consultation "0..1\nconsultation" <--> "1\nappointment" Appointment
+Consultation "0..1\nfollowUpOf" <--> "*\nfollowUps" Appointment
+WaitingListEntry "*" --> "1\npatient" Patient
+WaitingListEntry "*" --> "1\naddedBy" UserAccount
+WaitingListEntry "*" --> "0..1\nrequestedProfessional" HealthcareProfessional
+WaitingListEntry "*" --> "0..1\nrequestedServiceType" ServiceType
+WaitingListEntry "0..1" --> "0..1\nappointment" Appointment
+Mapper "*" --> "1\ndb" Database
+Mapper <|-- AppointmentMapper
+note "Session state only: currentRequest, requestProposedSlots, requestNoSlots and\nthe slot selected for it are kept in memory; nothing is stored before\nsubmitAppointmentRequest() commits (one BEGIN IMMEDIATE transaction).\nslotReserved is in memory only (derived from a stored REQUESTED row with a slot);\nthe database has no slotReserved column and no extra table." as ReqState
+@enduml

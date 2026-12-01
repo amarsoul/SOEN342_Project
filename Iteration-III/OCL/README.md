@@ -23,7 +23,7 @@ This folder holds the "OCL constraints" deliverable of p03.iter3.pdf: the six bu
 
 - All names come from `Class-diagram/Design-class-diagram.puml`. Dates and times are compared as ordered values.
 - Intervals are half-open, so 09:00–09:30 and 09:30–10:00 do not overlap.
-- Rules 1 and 3 have a stated lifecycle qualification. A pending appointment request has no times yet, and a DRAFT referral is not yet complete and is never stored. `OCL-EXPLANATION.md` gives the literal reading and the difference.
+- Rules 1 and 3 have a stated lifecycle qualification. A pending follow-up request (CO12) has no slot and no times yet; a pending patient request (Request Appointment, CO41) holds its reserved slot and has its times, so Rule 1 compares them. A DRAFT referral is not yet complete and is never stored. `OCL-EXPLANATION.md` gives the literal reading and the difference.
 - Rule 2 has no exception. Two public Java constructors can still build a referral without an issuer; this is documented, not hidden.
 - Rule 6 checks the units actually in use at each moment. A resource with quantity 2 may serve two appointments at once.
 
@@ -34,4 +34,4 @@ The file was parsed, type-checked and evaluated with Eclipse OCL 3.3.0 (classic,
 - 6 of 6 object-model mutations were detected;
 - 12 of 12 OCL mutants were detected.
 
-Details and limits are in `OCL-VALIDATION.md`. The evaluator and its logs are in the Task 9 review package; they are not part of the repository.
+Details and limits are in `OCL-VALIDATION.md`. The evaluator and its logs are in the Task 9 review package; they are not part of the repository. In Task 12 only comments of the OCL file changed (the expressions are identical), and the same harness was run again with the same results.

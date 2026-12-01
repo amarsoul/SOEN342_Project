@@ -33,11 +33,13 @@ package "ats.controller" {
       + selectSlotForPending(slotId : String) : String
       + confirmPendingAppointment() : String
       + rejectPendingAppointment() : String
+      + cancelPendingSelection()
       + cancelAppointment(appointmentNumber : String) : FreedSlot
       + startReschedule(appointmentNumber : String) : String
       + searchRescheduleSlots(fromDate : LocalDate, toDate : LocalDate) : List<TimeSlot>
       + selectRescheduleSlot(slotId : String) : String
       + confirmReschedule() : FreedSlot
+      + cancelReschedule()
       .. waiting list ..
       + requestWaitingListPlacement(patientId, professionalId, specialtyId, serviceTypeId, fromDate, toDate, reason, priority) : WaitingListEntry
       + addToWaitingList(reason : String, priority : Priority, professionalId : String) : WaitingListEntry
@@ -113,6 +115,7 @@ package "ats.domain" {
       - preferredTimeFrame : String [0..1]
       - arrivalTime : LocalDateTime [0..1]
       - additionalNotes : String [0..1]
+      - slotReserved : boolean {memory only, not a column}
       + specifyService(st : ServiceType, from : LocalDate, to : LocalDate)
       + selectSlot(ts : TimeSlot) : boolean
       + rejectionReason(ts : TimeSlot) : String
@@ -123,12 +126,17 @@ package "ats.domain" {
       + arrive(time : LocalDateTime)
       + isActive() : boolean
       + isPendingRequest() : boolean
+      + markSlotReserved()
+      + hasReservedSlot() : boolean
+      + releaseSlot()
+      - releaseReservation()
       + {static} followUp(p, requestedBy, st, timeFrame, c : Consultation) : Appointment
     }
   class Patient {
       - patientId : String {unique}
       - dateOfBirth : LocalDate [0..1]
       - insuranceNumber : String [0..1]
+      - address : String [0..1]
       + addReferral(r : Referral)
       + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
       + matches(criteria : String) : boolean

@@ -1,0 +1,68 @@
+@startuml SSD-Confirm-Pending-Iteration-III
+' Iteration III (Task 12): Confirm Pending Appointment, system operations of ats.controller.Console (CO44 to CO50).
+' Two forms of pending request: (A) a patient request that reserved its slot (CO41);
+' (B) a follow-up request without a slot (CO12). Black box: no internal object or mapper is shown.
+' Design-level view of form A: Interaction-diagrams/Iteration-III/Confirm-Reserved-Request.puml
+hide footbox
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+title SSD - Confirm Pending Appointment (Iteration III, CO44 to CO50)
+actor ":Administrative Staff" as Staff
+participant ":System" as S
+Staff -> S : listPendingAppointments()
+S --> Staff : pending requests (patient, service, preferred dates;\nform A also shows its reserved slot)
+Staff -> S : selectPendingAppointment(position)
+S --> Staff : request details
+alt form A: the request holds a reserved slot
+  alt staff confirm the reserved slot
+    Staff -> S : confirmPendingAppointment()
+    alt request and slot unchanged since submission
+      S --> Staff : "Appointment A<n> confirmed (the reserved slot was kept)."
+      note right of S : one transaction: same stored request, new number,\nstatus CONFIRMED, referral SCHEDULED, log entry
+    else request confirmed, rejected or changed elsewhere; slot, resources or referral no longer valid
+      S --> Staff : error; nothing is changed (the data is reloaded)
+    end
+  else staff reject the request
+    Staff -> S : rejectPendingAppointment()
+    alt still pending on the same slot
+      S --> Staff : "The request ... is CANCELLED. Slot S<n> is free again."
+    else already decided in another session
+      S --> Staff : error; nothing is changed (the data is reloaded)
+    end
+  else staff go back without a decision
+    Staff -> S : cancelPendingSelection()
+    S --> Staff : nothing changed; the request stays pending\nand its slot stays reserved
+  end
+else form B: follow-up request without a slot
+  Staff -> S : searchSlotsForPending()
+  alt slots in the preferred time frame
+    S --> Staff : bookable slots
+    Staff -> S : selectSlotForPending(slotId)
+    S --> Staff : appointment details (slot held in memory only)
+    alt staff confirm
+      Staff -> S : confirmPendingAppointment()
+      alt still pending and the slot still free
+        S --> Staff : "Appointment A<n> confirmed."
+      else stale: decided elsewhere or slot no longer available
+        S --> Staff : error; nothing is stored (the data is reloaded)
+      end
+    else staff go back
+      Staff -> S : cancelPendingSelection()
+      S --> Staff : the slot chosen on this screen is released; the request stays pending
+    end
+  else no slot, or the preferred time frame is over
+    S --> Staff : error: no slot ("... reject the request or try again later")\nor time frame over ("... is over; reject the request")
+    opt staff reject the request
+      Staff -> S : rejectPendingAppointment()
+      S --> Staff : "The request ... is CANCELLED."
+    end
+  end
+end
+note over Staff, S
+  A form A request is never offered another slot: searchSlotsForPending and
+  selectSlotForPending refuse it. Going back never frees a reserved slot.
+  A rejected request is kept as CANCELLED; its freed slot starts no waiting-list offer.
+end note
+@enduml

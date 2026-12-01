@@ -67,6 +67,7 @@ package "ats.domain" {
       - patientId : String {unique}
       - dateOfBirth : LocalDate [0..1]
       - insuranceNumber : String [0..1]
+      - address : String [0..1]
       + addReferral(r : Referral)
       + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
       + matches(criteria : String) : boolean
@@ -103,6 +104,7 @@ package "ats.domain" {
       - preferredTimeFrame : String [0..1]
       - arrivalTime : LocalDateTime [0..1]
       - additionalNotes : String [0..1]
+      - slotReserved : boolean {memory only, not a column}
       + specifyService(st : ServiceType, from : LocalDate, to : LocalDate)
       + selectSlot(ts : TimeSlot) : boolean
       + rejectionReason(ts : TimeSlot) : String
@@ -113,6 +115,10 @@ package "ats.domain" {
       + arrive(time : LocalDateTime)
       + isActive() : boolean
       + isPendingRequest() : boolean
+      + markSlotReserved()
+      + hasReservedSlot() : boolean
+      + releaseSlot()
+      - releaseReservation()
       + {static} followUp(p, requestedBy, st, timeFrame, c : Consultation) : Appointment
     }
   class Referral {

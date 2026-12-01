@@ -1,0 +1,37 @@
+@startuml SSD-Register-Patient-Iteration-III
+' Iteration III (Task 12): Register Patient, system operation of ats.controller.Console (contract CO37).
+' Black box: the system is one lifeline; no internal object or mapper is shown.
+' Design-level view of the transaction: Interaction-diagrams/Iteration-III/Register-Patient-Transaction.puml
+hide footbox
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+title SSD - Register Patient (Iteration III, CO37)
+actor ":Administrative Staff" as Staff
+participant ":System" as S
+note over Staff, S
+  The current account is the demo account selected with --user or option 10
+  (no password, not authentication). Its role must be Administrative Staff
+  or Clinic Administrator; any other role is refused before input is asked.
+end note
+Staff -> S : registerPatient(form)
+note right of S
+  form = firstName, lastName, phone [0..1], dateOfBirth,
+  insuranceNumber [0..1], address [0..1],
+  username [0..1] (optional demo PATIENT account)
+end note
+alt details valid, insurance number and username not used
+  S --> Staff : patientId PT<n>, clinical record CR<n>, username or none,\nsummary (insurance number masked except its last 2 characters)
+  note right of S
+    One transaction: the highest stored patient number is read inside it,
+    so n is never used twice. The patient, the clinical record, the log
+    entry and, if a username was given, the PATIENT account and its log
+    entry are stored together, or nothing is stored.
+  end note
+else invalid detail (name, date of birth, phone, insurance format, address, username format)
+  S --> Staff : error with the reason; nothing is stored
+else insurance number or username already registered (also found inside the transaction)
+  S --> Staff : error; nothing is stored\n(when found inside the transaction, the data is reloaded)
+end
+@enduml

@@ -1,6 +1,11 @@
 # Interaction Diagrams (Iteration II)
 
-> **Iteration III status.** These diagrams are the Iteration II design of the in-memory proof of concept. In Iteration III the same domain objects are kept, and each system operation that changes data also saves the changes through the `ats.persistence` mappers inside one database transaction (see `Class-diagram/Views/DCD-Persistence-Gateway-Iteration-III.puml`). CO11 addPrescriptionItem is superseded: prescriptions are excluded by p03.iter3.pdf. CO13 has an Iteration III version with the `additionalNotes` parameter. The Iteration III design class diagram is `Class-diagram/Design-class-diagram.puml`.
+> **Iteration III diagrams (`Iteration-III/`, Task 12).** Three diagrams show the Iteration III design of operations added in Iteration III, with the real `Console`, domain and mapper method names, the `Database.inTransaction` boundary (BEGIN IMMEDIATE), COMMIT and ROLLBACK with `recover`:
+> - `Iteration-III/Register-Patient-Transaction`: CO37 registerPatient(form). The highest stored patient number is read inside the transaction.
+> - `Iteration-III/Submit-Appointment-Request`: CO41 submitAppointmentRequest(). The request is inserted with status REQUESTED, no number, its slot and its allocations.
+> - `Iteration-III/Confirm-Reserved-Request`: CO48 confirmPendingAppointment() for a request that reserved its slot. The same row is updated; no appointment and no allocation is inserted again.
+>
+> **Iteration III status.** The diagrams in `UC1/`, `UC2/` and `UC3/` are the Iteration II design of the in-memory proof of concept. In Iteration III the same domain objects are kept, and each system operation that changes data also saves the changes through the `ats.persistence` mappers inside one database transaction (see `Class-diagram/Views/DCD-Persistence-Gateway-Iteration-III.puml`). CO11 addPrescriptionItem is superseded: prescriptions are excluded by p03.iter3.pdf. CO13 has an Iteration III version with the `additionalNotes` parameter. The Iteration III design class diagram is `Class-diagram/Design-class-diagram.puml`.
 
 This folder holds the UML sequence diagrams (interaction diagrams) for the three critical use cases from Iteration I: UC1 Book Appointment, UC2 Record Consultation and UC3 Issue Referral. There is one diagram per operation contract, following the course method:
 
@@ -50,7 +55,7 @@ Each diagram is stored as `.puml` (source), `.png`
 
 `Console` keeps the workflow state between operations of one use case:
 
-- `currentUser : UserAccount` is the authenticated *u* of the contracts.
+- `currentUser : UserAccount` is the *u* of the contracts: the selected demo account (`--user` or switchUser), not an authenticated user.
 - `currentAppointment : Appointment` is the booking *a* (UC1, CO2 to CO5).
 - `currentConsultation : Consultation` is *c* (UC2, CO7 to CO13).
 - `currentReferral : Referral` is *r* (UC3, CO14 to CO18).
@@ -103,6 +108,7 @@ The `.puml` files are the source. To render them (PlantUML 1.2024.7 and Graphviz
 ```bash
 # from the Interaction-diagrams folder
 java -jar plantuml.jar -tpng UC1/*.puml UC2/*.puml UC3/*.puml
+java -jar plantuml.jar -tpng Iteration-III/*.puml   # Task 12 diagrams (rendered with PlantUML 1.2020.02)
 java -jar plantuml.jar -tsvg UC1/*.puml UC2/*.puml UC3/*.puml
 # optional syntax check only
 java -jar plantuml.jar -checkonly UC1/*.puml UC2/*.puml UC3/*.puml

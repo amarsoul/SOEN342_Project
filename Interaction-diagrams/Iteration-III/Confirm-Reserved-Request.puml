@@ -1,0 +1,93 @@
+@startuml Confirm-Reserved-Request
+' Iteration III (Task 12): design of CO48 confirmPendingAppointment() for a request that reserved its
+' slot (form A), as implemented in Console.confirmPendingAppointment() -> Console.confirmReservedRequest(a).
+' Messages are the Java calls. The stored row is UPDATED; no appointment and no allocation is inserted.
+hide footbox
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+skinparam ParticipantPadding 8
+skinparam noteBorderThickness 0.5
+title CO48: confirmPendingAppointment(), form A: reserved slot - Confirm Pending Appointment (Iteration III)
+participant "__:Console__" as Console
+participant "__a:Appointment__" as a
+participant "__:ActivityLog__" as Log
+participant "__:Appointments__" as Appts
+participant "__:Database__" as DB
+participant "__:AppointmentMapper__" as AM
+participant "__:TimeSlotMapper__" as TM
+participant "__:WaitingListMapper__" as WM
+participant "__:ServiceTypeMapper__" as SM
+participant "__:ReferralMapper__" as RM
+participant "__:ActivityLogMapper__" as LM
+[-> Console : confirmPendingAppointment()
+note left of Console : By Controller
+Console -> Console : a := requirePending()
+note right of Console : administrative role;\na = currentPending, still pending
+Console -> a : hasReservedSlot()
+note right of a : true: form A, so\nconfirmReservedRequest(a)
+Console -> a : ts := getTimeSlot()
+Console -> a : referral := getReferral()
+Console -> Log : entry := newEntry(u, "confirm pending appointment", "Appointment", p)
+Console -> DB : inTransaction(work)
+activate DB
+group work, run by Database inside the transaction (Console code)
+note right of DB : BEGIN IMMEDIATE
+Console -> AM : isReservedRequestUnchanged(a)
+note right of AM
+  ownership check: the row is still this request
+  (REQUESTED, number NULL, same slot, professional,
+  patient, service, date, times, referral) and no
+  other row holds ts. Not isSlotOccupied(ts),
+  which would find the request itself.
+end note
+Console -> TM : exists(ts)
+Console -> WM : offerOf(ts)
+note right of WM : must be null (and ts.getOffer() null)
+Console -> AM : allocatedResourceIds(a)
+note right of AM : must equal the dbIds of\na.getResources()
+Console -> SM : requirementsOf(st)
+note right of SM : checkRequirementsUnchanged\n(st = a.getServiceType())
+loop each Resource r of a
+  Console -> AM : quantityInUse(r, ts, a)
+  Console -> AM : quantity(r)
+  note right of AM : a itself is not counted twice
+end
+opt referral != null
+  Console -> RM : isActive(referral)
+end
+Console -> AM : storedHighest := highestNumber()
+Console -> Appts : n := nextAppointmentNumber(storedHighest)
+note right of Appts : A + 5 digits:\nmax(counter, storedHighest) + 1
+Console -> a : confirm(n)
+note right of a : appointmentNumber := n;\nstatus := CONFIRMED;\nreferral.status := SCHEDULED
+Console -> AM : confirmReservedRequest(a)
+note right of AM
+  UPDATE appointments SET appointment_number = n,
+  status = 'CONFIRMED' WHERE id = a AND status =
+  'REQUESTED' AND number IS NULL AND time_slot_id = ts
+  AND professional_id = hp.  Same row; the
+  appointment_resources rows stored at submission
+  are kept: nothing is inserted.
+end note
+opt referral != null
+  Console -> RM : markScheduled(referral)
+end
+Console -> LM : insert(entry)
+end
+alt every check passed and the UPDATE changed 1 row
+  DB --> Console : COMMIT
+  deactivate DB
+  Console -> Log : add(entry)
+  Console -> Console : currentPending := null;\npendingList := empty
+  [<-- Console : "Appointment A<n> confirmed (the reserved slot was kept)."
+else a check fails or the UPDATE changed 0 rows
+  activate DB
+  DB --> Console : ROLLBACK (no number used, row unchanged), exception
+  deactivate DB
+  Console -> Console : recover(e)
+  note right of Console : every registry reloaded; the request is still\nREQUESTED and still holds ts in the database
+  [<-- Console : DomainException (reason)
+end
+@enduml

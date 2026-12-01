@@ -53,7 +53,7 @@ From the `PoC` folder:
 | Deliverable (p03.iter3.pdf) | Location |
 |---|---|
 | Updated use case diagram | `Iteration-III/UML/Use-Case-Diagram-Iteration-III.png` (`.puml` source) |
-| Updated UML class diagram | `Class-diagram/Design-class-diagram.png` (four views in `Class-diagram/Views/DCD-*-Iteration-III`) |
+| Updated UML class diagram | `Class-diagram/Design-class-diagram.png` (six views in `Class-diagram/Views/DCD-*-Iteration-III`) |
 | System data model in UML | `Iteration-III/UML/System-Data-Model-Iteration-III.png` |
 | iCalendar export: class view and sequence diagram | `Iteration-III/iCalendar/Class-View-iCalendar.png`, `Iteration-III/iCalendar/Sequence-Export-iCalendar.png` |
 | The six OCL constraints | `Iteration-III/OCL/AppointmentTrackingSystem.ocl`, explained in `Iteration-III/OCL/OCL-EXPLANATION.md` and validated in `Iteration-III/OCL/OCL-VALIDATION.md` |
@@ -62,7 +62,7 @@ From the `PoC` folder:
 Other documents:
 - Overview, use case traceability and data model decisions: `Iteration-III/UML/README.md`.
 - Submission checklist: `Iteration-III/SUBMISSION-CHECKLIST.md`.
-- Earlier artifacts, kept up to date: `use-cases.md`, `System-sequence-diagrams/` (SSDs, `Operation-contracts.md`, `System-operations.md`), `Interaction-diagrams/`, and `Class-diagram/README.md`. Iteration II versions are marked HISTORICAL or SUPERSEDED.
+- Earlier artifacts, kept up to date: `use-cases.md`, `System-sequence-diagrams/` (SSDs, `Operation-contracts.md` with contracts CO1 to CO64, `System-operations.md` with the inventory of every system operation), `Interaction-diagrams/` (Iteration III designs in `Interaction-diagrams/Iteration-III/`), and `Class-diagram/README.md`. Iteration II versions are marked HISTORICAL or SUPERSEDED.
 
 ### Limitations
 - `--user` and menu option 10 only select a demo account. There is no password authentication.

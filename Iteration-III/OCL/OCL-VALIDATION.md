@@ -2,6 +2,8 @@
 
 This file records how `AppointmentTrackingSystem.ocl` was checked: parsing and type checking, a name check against the design class diagram, evaluation on positive and negative object models, and mutation tests. The scripts and the full logs are kept outside the repository, in the Task 9 review package (`validation/`).
 
+**Task 12 re-run (2026-12-01).** Task 12 changed only comments in the OCL file: the six invariants and six helper definitions are character for character the same (every non-comment line compared). The design class diagram gained the Task 10 and Task 11 members. The same harness was run again on the updated files: 12 constraints parsed with no parse or type error, 78 of 78 scenario results as expected, 6 of 6 object-model mutations and 12 of 12 OCL mutants detected, and 33 of 33 names found in the updated DCD. The logs are in the Task 12 review package.
+
 ## 1. Method
 
 | Check | Tool | Result |
@@ -19,11 +21,13 @@ This file records how `AppointmentTrackingSystem.ocl` was checked: parsing and t
 
 **Limits of this evidence.**
 - The Ecore model is a hand translation of the DCD subset, not generated from the Java classes.
-- The scenarios are object models built for the test, not the application's running objects. The links between the rules and the running program are the Java checks and SQLite constraints listed in `OCL-EXPLANATION.md` (part H of each rule). Those checks are covered by the 284 JUnit tests, which this task did not change.
+- The scenarios are object models built for the test, not the application's running objects. The links between the rules and the running program are the Java checks and SQLite constraints listed in `OCL-EXPLANATION.md` (part H of each rule). Those checks are covered by the JUnit tests (284 in Task 9, 355 after Tasks 10 and 11).
 
 ## 2. Scenario matrix
 
 Each row is one evaluation of the named invariant on one object. "Pass" means the invariant evaluates to true and "fail" means it evaluates to false. Rows marked L or N evaluate a comparison expression that is not part of the submission: the literal, unconditional reading of a rule (L), or a naive resource sum (N).
+
+**Which pending request each scenario models.** A "pending request, no date or times" (1.4, 4.11, 5.13 and the fixture's pending request) is a follow-up request of CO12. A "REQUESTED holding a slot" (4.12, 5.9, 6.14) has the same attribute values as a submitted patient request of Request Appointment (CO41): status REQUESTED, no number, a slot, a professional, a date and times. The labels written in Task 9 name the UC1 case; the evaluated objects cover both.
 
 ### Rule 1, `R1_AppointmentStartsBeforeItEnds` (context Appointment)
 

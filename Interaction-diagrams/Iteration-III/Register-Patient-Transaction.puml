@@ -1,0 +1,84 @@
+@startuml Register-Patient-Transaction
+' Iteration III (Task 12): design of CO37 registerPatient(form), as implemented in
+' Console.registerPatient(NewPatient), Patients.Details.of, Patients.nextPatientId/newPatient,
+' PatientMapper, UserAccountMapper and ActivityLogMapper. Messages are the Java calls.
+hide footbox
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+skinparam ParticipantPadding 8
+skinparam noteBorderThickness 0.5
+title CO37: registerPatient(form) - Register Patient (Iteration III)
+participant "__:Console__" as Console
+participant "__Patients.Details__" as Details
+participant "__:Patients__" as Patients
+participant "__:UserAccounts__" as Users
+participant "__:ActivityLog__" as Log
+participant "__:Database__" as DB
+participant "__:PatientMapper__" as PM
+participant "__:UserAccountMapper__" as UM
+participant "__:ActivityLogMapper__" as LM
+[-> Console : registerPatient(form)
+note left of Console : By Controller
+Console -> Console : requireAdministrative("register patients")
+Console -> Details : details := of(firstName, lastName, phone,\ndateOfBirth, insuranceNumber, address)
+note right of Details : validation; DomainException\nif a detail is invalid
+Console -> Patients : findByInsuranceNumber(ins)
+note right of Patients : must be null (checked in memory first)
+opt username given
+  Console -> Users : find(username)
+  note right of Users : must be null; username matches\n[A-Za-z0-9._-]{3,30}
+end
+Console -> Patients : knownHighest := highestNumber()
+Console -> DB : inTransaction(work)
+activate DB
+group work, run by Database inside the transaction (Console code)
+note right of DB : BEGIN IMMEDIATE (write lock: no other\nprogram can register at the same time)
+opt insurance number given
+  Console -> PM : holder := findByInsuranceNumber(ins)
+  note right of PM : holder != null: DomainException
+end
+opt username given
+  Console -> UM : roleOf(username)
+  note right of UM : != null: DomainException
+end
+Console -> PM : storedHighest := highestNumber()
+note right of PM : read INSIDE the transaction
+Console -> Patients : id := nextPatientId(storedHighest)
+note right of Patients : PT + (max(counter, storedHighest) + 1)
+Console -> Patients : p := newPatient(id, details)
+note right of Patients : By Creator: creates p and\nnew ClinicalRecord("CR"+n, p, today);\np is not yet registered
+Console -> PM : insert(p)
+note right of PM : INSERT patient and\nits clinical record
+Console -> Log : registered := newEntry(u, "register patient", "Patient", p)
+Console -> LM : insert(registered)
+opt username given
+  create "__pa:UserAccount__" as pa
+  Console -> pa : new UserAccount(username, PATIENT, p)
+  Console -> UM : insert(pa)
+  Console -> Log : created := newEntry(u, "create user account", "UserAccount", p)
+  Console -> LM : insert(created)
+end
+end
+alt every step succeeded
+  DB --> Console : COMMIT; otherProgram := storedHighest > knownHighest
+  deactivate DB
+  alt otherProgram
+    Console -> Console : reloadAfterCommit()
+    note right of Console : another program registered patients:\nall registries are reloaded
+  else
+    Console -> Patients : register(p)
+    Console -> Users : register(pa) [if any]
+    Console -> Log : add(registered), add(created) [if any]
+  end
+  [<-- Console : PatientRegistration(patientId, recordNumber,\nusername, summary with masked insurance number)
+else a check or an insert fails
+  activate DB
+  DB --> Console : ROLLBACK (nothing stored), exception
+  deactivate DB
+  Console -> Console : recover(e)
+  note right of Console : DataLoader.load(): every registry is\nreloaded; the number was not used
+  [<-- Console : DomainException (reason)
+end
+@enduml

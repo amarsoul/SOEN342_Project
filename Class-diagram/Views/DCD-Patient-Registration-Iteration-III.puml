@@ -1,0 +1,144 @@
+@startuml DCD-Patient-Registration-Iteration-III
+' GENERATED view of Class-diagram/Design-class-diagram.puml (the authoritative, integrated DCD).
+' Class blocks and relationships are copied from it; classes shown with a name only are context
+' from other views. Do not edit by hand: change the integrated diagram, then regenerate.
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classFontStyle bold
+skinparam ArrowFontSize 10
+skinparam packageStyle folder
+skinparam nodesep 45
+skinparam ranksep 60
+title Design Class Diagram (Iteration III) - View: Register Patient (Task 10)\n(next PT<n> read inside BEGIN IMMEDIATE, clinical record CR<n>, optional demo PATIENT account)
+
+package "ats.controller" {
+  class Console <<facade controller>> {
+      + {static} DEFAULT_CALENDAR_FILE : String
+      - currentUser : UserAccount
+      --
+      + {static} open(db : Database, username : String) : Console
+      .. Register Patient (Task 10) ..
+      + requirePatientRegistrationAccess()
+      + registerPatient(form : NewPatient) : PatientRegistration
+    }
+  class "Console.NewPatient" as NewPatient <<record>> {
+      firstName, lastName : String
+      dateOfBirth : LocalDate
+      phone, insuranceNumber, address, username : String [0..1]
+    }
+  class "Console.PatientRegistration" as PatientRegistration <<record>> {
+      patientId, recordNumber, summary : String
+      username : String [0..1]
+    }
+}
+package "ats.domain" {
+  class Patients {
+      + search(criteria : String) : List<Patient>
+      + find(patientId : String) : Patient
+      + findByInsuranceNumber(insuranceNumber : String) : Patient [0..1]
+      + highestNumber() : int
+      + nextPatientId(storedHighest : int) : String
+      + newPatient(patientId : String, d : Details) : Patient
+    }
+  class "Patients.Details" as PatientDetails <<record>> {
+      firstName, lastName : String
+      dateOfBirth : LocalDate
+      phone, insuranceNumber, address : String [0..1]
+      + {static} of(firstName, lastName, phone, dateOfBirth, insuranceNumber, address) : Details
+    }
+  class Patient {
+      - patientId : String {unique}
+      - dateOfBirth : LocalDate [0..1]
+      - insuranceNumber : String [0..1]
+      - address : String [0..1]
+      + addReferral(r : Referral)
+      + findValidReferral(ms : MedicalSpecialty, hp : HealthcareProfessional) : Referral [0..1]
+      + matches(criteria : String) : boolean
+    }
+  abstract class Person {
+      - firstName : String
+      - lastName : String
+      - phone : String [0..1]
+      + getFullName() : String
+    }
+  class ClinicalRecord {
+      - recordNumber : String {unique}
+      - dateOpened : LocalDate
+      + newConsultation(a : Appointment, d : LocalDate, start : LocalTime) : Consultation
+      + getHistory() : List<Consultation>
+    }
+  class UserAccount {
+      - username : String {unique}
+      - role : String
+      + role() : Role
+      + hasClinicalAccess() : boolean
+    }
+  enum Role {
+      PATIENT
+      ADMINISTRATIVE_STAFF
+      HEALTHCARE_PROFESSIONAL
+      CLINIC_ADMINISTRATOR
+      + isAdministrative() : boolean
+    }
+  class UserAccounts {
+      + find(username : String) : UserAccount
+    }
+  class ActivityLog {
+      + record(by : UserAccount, action : String, recordType : String, concerns : Patient)
+    }
+  class ActivityLogEntry <<record>> {
+      timestamp : LocalDateTime
+      action : String
+      recordType : String
+    }
+  class Registries
+  abstract class DomainObject
+}
+package "ats.persistence" {
+  abstract class Mapper {
+      # db : Database
+    }
+  class PatientMapper {
+      + insert(p : Patient)
+      + exists(patientId : String) : boolean
+      + highestNumber() : int
+      + findByInsuranceNumber(insuranceNumber : String) : String [0..1]
+    }
+  class Database
+  class Mappers
+}
+
+' relationships (copied)
+Console "1" --> "1\ndb" Database
+Console "1" --> "1\nmappers" Mappers
+Console "1" --> "1\nreg" Registries
+Console ..> NewPatient
+Console ..> PatientRegistration : <<create>>
+Console ..> PatientDetails : <<create>> Details.of
+Patients ..> PatientDetails
+Registries "1" *--> "1" Patients
+Registries "1" *--> "1" UserAccounts
+Registries "1" *--> "1" ActivityLog
+Patients "1" o--> "*\npatients" Patient
+UserAccounts "1" o--> "*\naccounts" UserAccount
+ActivityLog "1" *--> "*\nentries" ActivityLogEntry
+DomainObject <|-- Person
+Person <|-- Patient
+DomainObject <|-- UserAccount
+DomainObject <|-- ClinicalRecord
+UserAccount "0..1" --> "1\nperson" Person
+UserAccount ..> Role
+Patient "1\npatient" <--> "0..1\nclinicalRecord" ClinicalRecord
+ActivityLogEntry "*" --> "1\nperformedBy" UserAccount
+ActivityLogEntry "*" --> "0..1\nconcerns" Patient
+Mappers "1" *--> "17" Mapper
+Mapper "*" --> "1\ndb" Database
+Mapper <|-- PatientMapper
+Mapper ..> DomainObject : maps rows to/from
+note "registerPatient(form), one transaction (Database.inTransaction, BEGIN IMMEDIATE):\nPatientMapper.findByInsuranceNumber, UserAccountMapper.roleOf (username free),\nstoredHighest := PatientMapper.highestNumber(),\np := Patients.newPatient(Patients.nextPatientId(storedHighest), details),\nPatientMapper.insert(p) (patient + clinical record), log 'register patient',\noptional UserAccount(username, PATIENT, p) + log 'create user account'.\nUserAccountMapper and ActivityLogMapper are in the grouped mapper box (full diagram)." as RegTx
+@enduml

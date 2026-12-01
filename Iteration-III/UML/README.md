@@ -15,9 +15,12 @@ This folder holds the final Iteration III UML models that p03.iter3.pdf asks for
 Supplementary views (same content as the authoritative diagrams, split for reading):
 
 - `Views/UC-View-Appointments-WaitingList`, `Views/UC-View-Consultations-Referrals`, `Views/UC-View-Availability-Resources-Admin`: parts of the use case diagram.
-- `Class-diagram/Views/DCD-*-Iteration-III`: four views of the design class diagram, generated from it.
+- `Class-diagram/Views/DCD-*-Iteration-III`: six views of the design class diagram, generated from it (two added in Task 12: Patient Registration and Patient Requests).
 
-Also added in Iteration III, outside this folder: `System-sequence-diagrams/SSD-UC2-main-Iteration-III` (UC2 without the prescription loop, with `endConsultation(additionalNotes)`), `System-sequence-diagrams/SSD-ExportCalendar-Iteration-III`, and `Interaction-diagrams/UC2/CO13-endConsultation-Iteration-III`.
+Also added in Iteration III, outside this folder:
+- SSDs: `System-sequence-diagrams/SSD-UC2-main-Iteration-III` (UC2 without the prescription loop, with `endConsultation(additionalNotes)`), `SSD-ExportCalendar-Iteration-III`, and (Task 12) `SSD-Register-Patient-Iteration-III`, `SSD-Request-Appointment-Iteration-III` and `SSD-Confirm-Pending-Iteration-III`.
+- Operation contracts CO37 to CO64 for the operations added in Iteration III (`System-sequence-diagrams/Operation-contracts.md`), the inventory of every system operation with its contract and Java method (`System-operations.md`), and the contract traceability matrix (`Contract-Traceability-Iteration-III.md`).
+- Interaction diagrams: `Interaction-diagrams/UC2/CO13-endConsultation-Iteration-III`, and (Task 12) `Interaction-diagrams/Iteration-III/Register-Patient-Transaction`, `Submit-Appointment-Request` and `Confirm-Reserved-Request`.
 
 ## Use case traceability: specified, implemented, deferred
 
@@ -26,8 +29,8 @@ Also added in Iteration III, outside this folder: `System-sequence-diagrams/SSD-
 | Package | Use case | Specified | Proof of concept |
 |---|---|---|---|
 | Appointments | UC1 Book Appointment (critical) | Fully dressed | Implemented (5) |
-| | Request Appointment | Brief | Implemented (20), Task 11: a Patient account for its own patient, or Administrative Staff / the Clinic Administrator for a patient. The request reserves a slot and is stored as Requested with no number. Not yet in the design class diagram, SSDs, contracts or OCL (next task). |
-| | Confirm Pending Appointment | Brief | Implemented (13), for both kinds of request: a follow-up (CO12, no slot: staff choose one) and a patient request (its reserved slot is confirmed or the request rejected) |
+| | Request Appointment | Brief | Implemented (20), Task 11: a Patient account for its own patient, or Administrative Staff / the Clinic Administrator for a patient. The request reserves a slot and is stored as Requested with no number. Design class diagram, `SSD-Request-Appointment-Iteration-III`, contracts CO38 to CO43 (Task 12). |
+| | Confirm Pending Appointment | Brief | Implemented (13), for both kinds of request: a follow-up (CO12, no slot: staff choose one) and a patient request (its reserved slot is confirmed or the request rejected). `SSD-Confirm-Pending-Iteration-III`, contracts CO44 to CO50 |
 | | Reschedule Appointment | Brief | Implemented (15) |
 | | Cancel Appointment | Brief | Implemented (15) |
 | | Register Patient Arrival | Brief | Implemented (6) |
@@ -57,7 +60,7 @@ Also added in Iteration III, outside this folder: `System-sequence-diagrams/SSD-
 | | Allocate Resources to Appointment | Brief | Implemented inside booking (CO4) |
 | | Check Resource Availability | Brief | Implemented (`Resource.hasCapacity`, re-checked in the booking transaction) |
 | Calendar export | Export Appointments to iCalendar (.ics) | Brief (Iteration III) | Implemented (18) |
-| Administration and Access | Register Patient | Brief | Implemented (19): patient id, clinical record and an optional demo patient account in one transaction (Task 10; not yet in the design class diagram) |
+| Administration and Access | Register Patient | Brief | Implemented (19): patient id, clinical record and an optional demo patient account in one transaction (Task 10). Design class diagram, `SSD-Register-Patient-Iteration-III`, contract CO37 (Task 12) |
 | | Create Professional User Account | No text (Iteration III addition) | Implemented (7) |
 | | Manage Healthcare Professionals | Brief | **Not implemented**: professionals come from the seed data and the CSV import |
 | | Manage Clinic Locations | Brief | **Not implemented**: locations come from the seed data and the CSV import |
@@ -78,8 +81,8 @@ Also added in Iteration III, outside this folder: `System-sequence-diagrams/SSD-
 - `appointments (time_slot_id, professional_id)` references `time_slots (id, professional_id)`: an appointment can only occupy a slot of its own professional.
 - A slot's availability is not stored; it is derived from the appointment and the offered waiting-list entry that reference it.
 - Draft referrals are never stored, so `referrals.status` has no `DRAFT` value although `ReferralStatus.DRAFT` exists in Java.
-- `patients.address` exists in the schema (domain attribute) but not yet in Java.
-- No table was added or changed in Task 8.
+- `patients.address` exists in the schema and, since Task 10, in Java (`Patient.address`, mapped by `PatientMapper`).
+- No table was added or changed in Tasks 8 to 12. A patient's appointment request (Task 11) is an ordinary `appointments` row (status REQUESTED, `appointment_number` NULL, `time_slot_id` set) with its `appointment_resources` rows. `Appointment.slotReserved` is kept in memory only and has no column; the controller's unfinished workflows (for example `Console.currentRequest`) are never stored.
 
 ## OCL constraints (deliverable 5)
 
@@ -88,7 +91,7 @@ The six OCL invariants are in `Iteration-III/OCL/AppointmentTrackingSystem.ocl`.
 - **Rule 5** uses `Appointment.allInstances()`, because the DCD has no association from `HealthcareProfessional` to `Appointment`.
 - **Rule 4** uses the query `Availability.computeSlotPeriods()` for the recurrence pattern. A slot imported from CSV, which has no `Availability`, counts as availability.
 - **Rule 2** has no exception. The unused public `Referral` constructor that can omit the referring professional is reported in `OCL-EXPLANATION.md`.
-- **Rules 1 and 3** state their lifecycle qualification: a pending appointment request has no times, and a DRAFT referral is never stored.
+- **Rules 1 and 3** state their lifecycle qualification: a pending follow-up request (CO12) has no slot and no times, while a pending patient request (CO41) holds its reserved slot and has its times; a DRAFT referral is never stored.
 - **Dates and times** are compared as ordered values, and intervals are half-open.
 
 No class, attribute or association was added to the diagrams for the OCL.
@@ -105,6 +108,7 @@ PlantUML needs Graphviz. The PNGs in the repository were rendered with PlantUML 
 ## Known gaps
 
 - Use cases not implemented or partial: see the table above.
-- No operation contracts yet for the operations added in Iteration III (listed at the end of `System-sequence-diagrams/Operation-contracts.md`).
-- The Iteration II interaction diagrams show the in-memory design; only CO13 has an Iteration III version. The Iteration II domain model PNG still shows prescriptions and billing.
+- Every implemented system operation has a contract (CO1 to CO64); updateResource and retireResource are neither implemented nor specified (`System-sequence-diagrams/System-operations.md`).
+- The Iteration II interaction diagrams show the in-memory design. Iteration III versions exist for CO13, Register Patient (CO37), the submission of a patient request (CO41) and the confirmation of a reserved request (CO48, form A). The Iteration II domain model PNG still shows prescriptions and billing.
+- A stored patient request has no appointment number, so it cannot be cancelled with Cancel Appointment (CO29); staff reject it (CO49).
 - `Referral` in Java allows a missing clinical reason and priority while it is a draft; drafts are never stored.

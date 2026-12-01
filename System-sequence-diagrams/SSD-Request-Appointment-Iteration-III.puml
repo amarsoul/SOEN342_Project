@@ -1,0 +1,60 @@
+@startuml SSD-Request-Appointment-Iteration-III
+' Iteration III (Task 12): Request Appointment, system operations of ats.controller.Console (CO38 to CO43).
+' Black box: the system is one lifeline; no internal object or mapper is shown.
+' Design-level view of the submission: Interaction-diagrams/Iteration-III/Submit-Appointment-Request.puml
+hide footbox
+skinparam shadowing false
+skinparam monochrome true
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+title SSD - Request Appointment (Iteration III, CO38 to CO43)
+actor ":Patient or\n:Administrative Staff" as User
+participant ":System" as S
+note over User, S
+  Demo account selector (--user or option 10), no password. A Patient account
+  requests only for its own patient (no patient id is asked); staff search the
+  patient first (Search Patient, CO1). A Healthcare Professional is refused.
+end note
+User -> S : startAppointmentRequest(patientId [0..1])
+S --> User : patient summary
+note right of S : session state only: nothing is stored
+loop until slots are found, the request is abandoned or the user joins the waiting list
+  User -> S : searchAppointmentRequestSlots(serviceTypeId, fromDate, toDate)
+  alt slots found
+    S --> User : bookable slots (date, time, professional), sorted
+  else invalid dates (missing, from after to, range in the past)
+    S --> User : error; search again
+  else service requires a referral and the patient has none valid
+    S --> User : error "requires a referral ... has no valid referral"
+  else no slot in the range
+    S --> User : "no slots available"
+    note right of S : the user may also cancel here\n(cancelAppointmentRequest, below)
+    opt user asks for the waiting list
+      User -> S : addRequestToWaitingList(reason, priority [0..1], professionalId [0..1])
+      S --> User : waiting list entry (Routine for a Patient account);\nno appointment is requested
+      note right of S : stored in one transaction (as CO28);\nthe unfinished request is discarded;\nthe scenario ends here
+    end
+  end
+end
+User -> S : selectAppointmentRequestSlot(slotId)
+S --> User : request details (service, professional, location, date and time)
+note right of S : the slot is held in memory only;\nanother program does not see it yet
+alt user submits
+  User -> S : submitAppointmentRequest()
+  alt slot still free and valid when stored
+    S --> User : "Appointment request submitted. Status: REQUESTED.\nAwaiting administrative confirmation." (no appointment number)
+    note right of S
+      One transaction: the request (status REQUESTED, no number),
+      its slot, its resource allocations and the log entry are stored.
+      From now on the slot is held for the request in the database
+      until staff confirm or reject it (Confirm Pending Appointment).
+    end note
+  else slot taken, offered, resources or referral changed before submission
+    S --> User : error; nothing is stored, the unfinished request is discarded
+  end
+else user abandons the request
+  User -> S : cancelAppointmentRequest()
+  S --> User : "Request cancelled; nothing was saved."
+  note right of S : the slot held in memory is released
+end
+@enduml

@@ -122,12 +122,27 @@ package "ats.persistence" {
     }
   class AppointmentMapper {
       + insert(a : Appointment)
+      + markArrived(a : Appointment, arrivalTime : LocalDateTime) : boolean
+      + isStillPending(a : Appointment) : boolean
+      + confirmPending(a : Appointment) : boolean
+      + rejectPending(a : Appointment, expectedSlot : TimeSlot [0..1]) : boolean
+      + isReservedRequestUnchanged(a : Appointment) : boolean
+      + allocatedResourceIds(a : Appointment) : Set<Long>
+      + confirmReservedRequest(a : Appointment) : boolean
+      + highestNumber() : int
+      + isSlotOccupied(ts : TimeSlot) : boolean
       + cancel(a, status, freed : TimeSlot) : boolean
       + reschedule(a : Appointment, ts : TimeSlot) : boolean
       + quantityInUse(r : Resource, ts : TimeSlot, except : Appointment) : int
       + findCalendarEvents(s : CalendarExportSelection, from : LocalDate) : List<CalendarEvent>
     }
-  class "PatientMapper, StaffMapper,\nProfessionalMapper, UserAccountMapper,\nLocationMapper, SpecialtyMapper,\nServiceTypeMapper, ResourceMapper,\nAvailabilityMapper, TimeSlotMapper,\nReferralMapper, WaitingListMapper,\nClinicalRecordMapper, ConsultationMapper,\nDiagnosisMapper, ActivityLogMapper" as OtherMappers <<16 classes>>
+  class PatientMapper {
+      + insert(p : Patient)
+      + exists(patientId : String) : boolean
+      + highestNumber() : int
+      + findByInsuranceNumber(insuranceNumber : String) : String [0..1]
+    }
+  class "StaffMapper, ProfessionalMapper,\nUserAccountMapper, LocationMapper,\nSpecialtyMapper, ServiceTypeMapper,\nResourceMapper, AvailabilityMapper,\nTimeSlotMapper, ReferralMapper,\nWaitingListMapper, ClinicalRecordMapper,\nConsultationMapper, DiagnosisMapper,\nActivityLogMapper" as OtherMappers <<15 classes>>
   class SchemaInstaller {
       + {static} SCHEMA_VERSION : int
       + ensureSchema() : Result
@@ -163,6 +178,7 @@ DataLoader ..> Registries : <<create>>
 Mappers "1" *--> "17" Mapper
 Mapper "*" --> "1\ndb" Database
 Mapper <|-- AppointmentMapper
+Mapper <|-- PatientMapper
 Mapper <|-- OtherMappers
 Mapper ..> DomainObject : maps rows to/from
 AppointmentMapper ..> CalendarEvent : <<create>>
