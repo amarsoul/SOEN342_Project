@@ -1,0 +1,113 @@
+@startuml Sequence-Export-iCalendar
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+skinparam ParticipantPadding 6
+skinparam BoxPadding 6
+autonumber
+title iCal export - sample: Administrative Staff exports Dr. Tremblay's (HP1) calendar from 2026-12-01
+
+actor "Administrative Staff" as Staff
+box "Presentation (ats.ui)"
+  participant ":Menu" as Menu
+end box
+box "Controller and Domain"
+  participant ":Console" as Console
+  participant "selection :\nCalendarExportSelection" as Sel
+  participant "e :\nCalendarEvent" as Event
+  participant "result :\nCalendarExport" as Result
+end box
+box "Persistence (ats.persistence)"
+  participant ":Database" as DB
+  participant ":ProfessionalMapper" as PM
+  participant ":AppointmentMapper" as AM
+  database "SQLite" as SQL
+end box
+box "Gateway (ats.calendar)"
+  participant "gateway :\nIcsCalendarGateway\n<<CalendarGateway>>" as GW
+  participant ":IcsWriter" as Writer
+end box
+participant "File system" as FS
+
+Staff -> Menu : choice 18
+Menu --> Staff : 1 professional, 2 patient, 3 referral type, 0 cancel
+Staff -> Menu : 1, "HP1"
+Menu -> Sel ** : byProfessional("HP1")
+Staff -> Menu : start date "2026-12-01", output file "data/exports/hp1.ics"
+Menu -> Menu : from := parseDate("2026-12-01")
+
+Menu -> Console : calendarFileExists("data/exports/hp1.ics")
+activate Console
+Console -> Console : requireAdministrative("export appointments to a calendar")
+alt current user is not Administrative Staff or Clinic Administrator
+  Console --> Menu : DomainException("access denied: only administrative staff can export ...")
+  Menu --> Staff : "Error: access denied: ..." (no file written)
+else administrative user
+  Console -> GW : exists(file)
+  GW --> Console : false
+  Console --> Menu : false
+  deactivate Console
+
+  Menu -> Console : exportCalendar(selection, from, "data/exports/hp1.ics", false)
+  activate Console
+  Console -> Console : requireAdministrative("export appointments to a calendar")
+  Console -> Console : file := calendarPath("data/exports/hp1.ics")
+  Console -> DB : inReadTransaction(work)
+  activate DB
+  DB -> SQL : BEGIN DEFERRED (read-only snapshot, no write lock)
+  DB -> Console : work.run()
+  Console -> Sel : getMode()
+  Sel --> Console : PROFESSIONAL
+  Console -> PM : isExternal("HP1")
+  PM -> SQL : SELECT is_external FROM healthcare_professionals\nWHERE professional_code = 'HP1' OR licence_number = 'HP1'
+  SQL --> PM : 0
+  PM --> Console : false (clinic professional)
+  Console -> AM : findCalendarEvents(selection, from)
+  activate AM
+  AM -> SQL : SELECT a.id, number, date, start, end, service name,\nprofessional name, location name (no patient column)\nWHERE status IN (CONFIRMED, ARRIVED, COMPLETED, NO_SHOW)\nAND date >= 2026-12-01 AND professional = HP1 (clinic)\nORDER BY date, start, number, id
+  note right of SQL : CANCELLED and unscheduled REQUESTED\nrows are excluded by the WHERE clause
+  SQL --> AM : rows
+  loop for each booked appointment row
+    AM -> Event ** : bookedAppointment(id, number, date, start, end,\nserviceName, professionalName, locationName)
+    note right of Event : summary "Booked appointment";\nno patient data is passed
+  end
+  AM --> Console : events : CalendarEvent [*]
+  deactivate AM
+  DB -> SQL : COMMIT
+  DB --> Console : events
+  deactivate DB
+
+  Console -> GW : export(events, file, false)
+  activate GW
+  GW -> GW : checkTarget(file, false)\n(.ics name, not a folder, no existing file)
+  GW -> GW : stamp := clock.get()\n(Instant.now(): the real export instant)
+  GW -> Writer : write(events, stamp)
+  activate Writer
+  Writer -> Writer : BEGIN:VCALENDAR, VERSION:2.0, PRODID, CALSCALE
+  loop for each CalendarEvent e
+    Writer -> Event : appointmentId(), date(), start(), end(),\nsummary(), description(), location()
+    Writer -> Writer : UID uid(e), DTSTAMP, instants(e): DTSTART and DTEND\nin UTC (America/Toronto, DST), escape(), fold()
+  end
+  Writer -> Writer : END:VCALENDAR (CRLF lines)
+  Writer --> GW : text
+  deactivate Writer
+  GW -> FS : createDirectories(folder);\ncreateTempFile(folder); write(UTF-8 bytes)
+  alt file system failure (IOException)
+    FS --> GW : IOException
+    GW -> FS : deleteIfExists(temporary file)
+    GW --> Console : CalendarExportException("cannot write ...")
+    Console --> Menu : DomainException("cannot write ...; no calendar was exported")
+    Menu --> Staff : "Error: cannot write ...; no calendar was exported"
+  else written
+    GW -> FS : move(temporary file, file)
+    GW --> Console
+    deactivate GW
+    Console -> Result ** : create(events.size(), from, selection.describe(), file)
+    Console --> Menu : result
+    deactivate Console
+    Menu -> Result : exported(), selection(), fromDate(), file()
+    Menu --> Staff : "Exported 1 appointment for professional HP1 from 2026-12-01.\nCalendar file: .../data/exports/hp1.ics"
+  end
+end
+@enduml

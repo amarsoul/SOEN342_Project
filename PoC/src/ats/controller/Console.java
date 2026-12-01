@@ -1,9 +1,14 @@
 package ats.controller;
+import ats.calendar.CalendarExportException;
+import ats.calendar.CalendarGateway;
+import ats.calendar.IcsCalendarGateway;
 import ats.domain.*;
 import ats.persistence.DataLoader;
 import ats.persistence.Database;
 import ats.persistence.Mappers;
 import ats.persistence.PersistenceException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -35,7 +40,13 @@ import java.util.Set;
 // Appointment, the waiting list (CO20, CO28, CO30-CO34, acceptance through UC1) and the resources
 // (CO35, CO36, with the D-09 check of existing bookings). Every status change is a conditional SQL
 // update from the expected status, so a change made by another program is refused, never overwritten.
+// Task 7: iCal export (staff): the booked appointments of a professional, a patient or a referral type
+// are read from the database in one read-only snapshot as privacy-safe CalendarEvents and handed to the
+// CalendarGateway, which alone knows the iCalendar format and writes the .ics file.
 public class Console {
+
+    // iCal export: the default destination (relative to the folder the program is started from)
+    public static final String DEFAULT_CALENDAR_FILE = "data/exports/appointments.ics";
 
     private final Database db;
     private final Mappers mappers;
@@ -73,6 +84,9 @@ public class Console {
     private final Map<String, String> freedSlots = new HashMap<>();
     private final Map<String, Set<Long>> unansweredOffers = new HashMap<>();
     private boolean broken = false;
+    // the iCal export Gateway (p03.iter3.pdf: "Use Gateway pattern to interface the domain with the iCal
+    // export library")
+    private CalendarGateway calendarGateway = new IcsCalendarGateway();
 
     public Console(Database db, Registries registries, UserAccount currentUser) {
         this.db = db;
@@ -103,6 +117,10 @@ public class Console {
 
     // what importAvailability return
     public record ImportReport(int imported, List<String> rejected) {}
+
+    // what exportCalendar returns: how many appointments were written, from which date, for which
+    // selection, and the file
+    public record CalendarExport(int exported, LocalDate fromDate, String selection, Path file) {}
 
 
 
@@ -2217,6 +2235,87 @@ public class Console {
         Role r = currentUser.role();
         if (!r.isAdministrative() && r != Role.HEALTHCARE_PROFESSIONAL) {
             throw new DomainException("access denied: a " + r + " account cannot " + operation);
+        }
+    }
+
+    // ------------- iCal export (Administrative Staff, p03.iter3.pdf "iCal Integration") -------------
+
+    // Exports the booked appointments of the selection (a clinic professional, a patient or a referral
+    // type) from fromDate (null = SystemDate.today()) to an .ics file (blank path = DEFAULT_CALENDAR_FILE).
+    // Read only: the identifiers are checked and the appointments read in ONE read-only database snapshot
+    // (BEGIN DEFERRED, no write lock), so the export shows what is stored now, even if another program
+    // cancelled, moved or confirmed appointments since this one loaded its data. Nothing is changed or
+    // logged (no contract asks for a log entry). Cancelled and unscheduled appointments are left out;
+    // events carry no patient data (CalendarEvent). The CalendarGateway writes the file; an existing file
+    // is replaced only if overwrite is true.
+    public CalendarExport exportCalendar(CalendarExportSelection selection, LocalDate fromDate, String outputPath,
+                                         boolean overwrite) {
+        requireAdministrative("export appointments to a calendar");
+        if (selection == null) {
+            throw new DomainException("choose a professional, a patient or a referral type");
+        }
+        LocalDate from = fromDate == null ? SystemDate.today() : fromDate;
+        Path file = calendarPath(outputPath);
+        List<CalendarEvent> events = db.inReadTransaction(c -> {
+            checkCalendarSelection(selection);
+            return mappers.appointments.findCalendarEvents(selection, from);
+        });
+        try {
+            calendarGateway.export(events, file, overwrite);
+        } catch (CalendarExportException e) {
+            throw new DomainException(e.getMessage() + "; no calendar was exported");
+        }
+        return new CalendarExport(events.size(), from, selection.describe(), file.toAbsolutePath().normalize());
+    }
+
+    // true if the export destination already exists (the menu then asks before replacing it)
+    public boolean calendarFileExists(String outputPath) {
+        requireAdministrative("export appointments to a calendar");
+        return calendarGateway.exists(calendarPath(outputPath));
+    }
+
+    public CalendarGateway getCalendarGateway() {
+        return calendarGateway;
+    }
+
+    // another gateway implementation (for example one built on a calendar library)
+    public void setCalendarGateway(CalendarGateway gateway) {
+        if (gateway == null) {
+            throw new IllegalArgumentException("a calendar gateway is required");
+        }
+        calendarGateway = gateway;
+    }
+
+    private Path calendarPath(String outputPath) {
+        String p = outputPath == null || outputPath.isBlank() ? DEFAULT_CALENDAR_FILE : outputPath.trim();
+        try {
+            return Path.of(p);
+        } catch (InvalidPathException e) {
+            throw new DomainException("invalid file name " + p + " (" + e.getReason() + ")");
+        }
+    }
+
+    // the identifiers must exist in the database now; a professional must practise at the clinic
+    private void checkCalendarSelection(CalendarExportSelection selection) {
+        switch (selection.getMode()) {
+            case PROFESSIONAL -> {
+                Boolean external = mappers.professionals.isExternal(selection.getId());
+                if (external == null) {
+                    throw new DomainException("no healthcare professional with id " + selection.getId());
+                }
+                if (external) {
+                    throw new DomainException(selection.getId() + " is an external physician; only the calendar of "
+                            + "a clinic professional can be exported");
+                }
+            }
+            case PATIENT -> {
+                if (!mappers.patients.exists(selection.getId())) {
+                    throw new DomainException("no patient with id " + selection.getId());
+                }
+            }
+            case REFERRAL_TYPE -> {
+                // INTERNAL or EXTERNAL, checked by the type
+            }
         }
     }
 

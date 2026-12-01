@@ -22,6 +22,7 @@ Menu options:
 15. Cancel or reschedule an appointment (staff)
 16. Waiting list and telephone offers (staff; a patient account sees only its own requests)
 17. Resources and service requirements (staff view them; the clinic administrator changes them)
+18. Export appointments to iCalendar (.ics) (administrative staff and the clinic administrator)
 
 The menu shows the options of the current user's role; the controller (`Console`) checks the
 role again for every operation, so a hidden option cannot be used either.
@@ -110,6 +111,7 @@ A real log in (passwords, sessions) is outside this PoC.
 | Cancel or reschedule an appointment, waiting list, telephone offers | yes | no |
 | View resources and requirements | yes | no |
 | Add a resource, define a service requirement | Clinic Administrator only | no |
+| Export appointments to iCalendar (option 18) | yes | no |
 
 A patient account (not created by the console) may request a waiting list placement for its own
 patient only, always ROUTINE, and see its own entries.
@@ -221,8 +223,85 @@ Entries are never deleted; their number is the database id.
 - From then on searches, bookings, confirmations and reschedules count the resource: a slot is
   proposed only if enough units are free during its time (back-to-back appointments do not overlap).
 
+## Export appointments to iCalendar (option 18, staff)
+Writes the booked appointments to a standard `.ics` file that Google Calendar, Outlook or Apple
+Calendar can import. Only Administrative Staff and the Clinic Administrator see and may use it
+(`Console` checks the role; a professional or a patient account is refused). `--user` is only the
+demo account selector, not a log in.
+
+- **1 By healthcare professional:** a clinic professional's id (`HP1`, or the licence number). An
+  external physician (`EP1`) is refused.
+- **2 By patient:** a patient id (`PT1`).
+- **3 By referral type:** `INTERNAL` (the referral was issued by a clinic professional) or `EXTERNAL`
+  (issued by an external physician). Appointments without a referral are not in either list.
+  *Team assumption:* the schema has no referral type column, so the type is derived from the issuing
+  professional (`HealthcareProfessional.isExternal()`, column `is_external`); nothing was added.
+- **0 Cancel.**
+
+Then: a start date `YYYY-MM-DD` (Enter = today, `SystemDate.today()`; there is no end date), the
+output file (Enter = `data/exports/appointments.ics`, relative to the folder you start from) and,
+if the file exists, whether to replace it. The summary gives the number of appointments, the
+selection, the start date and the full file path, or says that no appointment matched (the file is
+then a valid calendar with no event).
+
+Example (after booking a few appointments):
+
+    java -jar target/ats.jar --today 2026-11-30 --db data/ats.db
+    18, 1, HP2, Enter, data/exports/hp2.ics
+    Exported 2 appointments for professional HP2 from 2026-11-30.
+    Calendar file: /.../PoC/data/exports/hp2.ics
+
+**What is exported.** Booked appointments on or after the start date: status CONFIRMED, ARRIVED,
+COMPLETED or NO_SHOW (a no-show still had its booked time; there is no no-show operation yet), with
+a number, a professional, a slot and a start before the end. Not exported: CANCELLED appointments,
+REQUESTED ones without a slot (pending follow-up requests) and unfinished bookings (they are not
+saved). Order: date, start time, appointment number, id; exporting the same data twice gives the
+same events (only DTSTAMP, the export time, changes).
+
+**Event content.** `SUMMARY:Booked appointment`; `DESCRIPTION`: appointment number, service and
+professional; `LOCATION`: the clinic location; `UID:appointment-<database id>@ats.soen342` (stable,
+no personal data). Times: the clinic is in `America/Toronto`; `DTSTART` and `DTEND` are written in
+UTC (`...Z`), daylight saving time included. An appointment that starts at a valid time is
+converted normally, so one across a change lasts the real elapsed time (01:30-03:30 on the spring
+day is one hour). One that starts inside the skipped spring hour (02:00-02:59, which does not exist)
+starts at the same time one hour later (02:15 becomes 03:15) and keeps its booked length.
+`DTSTAMP` is the real export instant (`Instant.now()`), whatever time zone the computer is set to;
+`--today` only changes the default start date.
+
+The file is UTF-8 with CRLF line ends, `VERSION:2.0`,
+`PRODID:-//SOEN342//Appointment Tracking System//EN`, `CALSCALE:GREGORIAN`; text is escaped (`\`, `;`, `,`, line breaks) and long lines are folded at 75
+octets without cutting a UTF-8 character.
+
+**Privacy.** No event contains a patient name, patient id, RAMQ/insurance number, birth date,
+address, phone, e-mail, diagnosis, clinical reason, observation, treatment, follow-up text or note,
+in any of the three modes. The SQL query reads no patient column, and `CalendarEvent` can only be
+built from the appointment number, times, service, professional and location. File names are chosen
+by the staff member; the program suggests no name containing a patient's identity.
+
+**Files.** The name must end in `.ics`; a folder is refused; missing folders are created; an
+existing file is replaced only after you answer `y`. The calendar is written to a temporary file in
+the same folder and then moved into place, so a failure leaves no partial file and an existing file
+unchanged.
+
+**Database.** The export reads the database (not the program's memory) in one read transaction
+(`BEGIN DEFERRED`), so appointments changed by another program are exported as stored. It changes
+nothing: no status, log entry, waiting list, resource or number (the tests compare the database
+file byte for byte).
+
+**Gateway pattern.** `ats.calendar` is the Gateway to the external calendar format:
+`CalendarGateway` (interface) and `IcsCalendarGateway` (implementation, with the `IcsWriter`
+serializer). `Console` gives it a list of privacy-safe `CalendarEvent` values and a path; only the
+Gateway knows iCalendar and the file system, and `Menu`, `Console` and the domain contain no iCal
+text. The serializer is our own (about 150 lines of java.time and string code); the iCal4j library is
+not used and no dependency was added. Another implementation (for example built on iCal4j) can be
+plugged in with `Console.setCalendarGateway`. `CalendarEvent` and `CalendarExportSelection` are in
+`ats.domain`, because the persistence layer builds and reads them and must not depend on the Gateway.
+
+Diagrams: `Iteration-III/iCalendar/Class-View-iCalendar.puml` and
+`Iteration-III/iCalendar/Sequence-Export-iCalendar.puml` (PNG next to them).
+
 ## Tests
-`mvn clean test` runs 250 JUnit 5 tests on the real SQLite driver (no mock database). Every
+`mvn clean test` runs 284 JUnit 5 tests on the real SQLite driver (no mock database). Every
 test uses an in-memory database or a temporary file, never `data/ats.db`.
 
 - `ats.persistence`: schema and triggers, transactions and savepoints, schema installer,
@@ -234,7 +313,13 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
   cancellation, telephone offers, rescheduling and resource management
 - `ats.ui`: the real program driven by scripted input, with restarts, `--reset`, `--user`, the
   consultation scenario, the referral and confirmation scenario, and the waiting list, offer,
-  resource and reschedule scenario (`LifecycleConsoleTest`, three runs with restarts)
+  resource and reschedule scenario (`LifecycleConsoleTest`, three runs with restarts), and the
+  iCal export (`CalendarConsoleTest`, three runs with restarts)
+- `ats.calendar`: the iCalendar text (structure, CRLF, UTC and daylight saving time, escaping,
+  folding of UTF-8 text, empty calendar, stable UID) and the files (folders, `.ics` names, overwrite
+  only when confirmed, no partial file after a failure)
+- iCal export in `ats.controller` (`CalendarExportTest`): the three filters and their order, statuses,
+  changes made by another program, confidential data in every mode, roles, no database change
 
 ## How persistence works
 - **Data Mapper** (`ats.persistence`): one mapper per aggregate does all the SQL. The domain
@@ -286,8 +371,8 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
 - No real authentication (see Users and roles). The console creates no patient accounts; the
   Clinic Administrator account comes only from the `--setup-clinic-admin` demo option.
 - Not implemented: Request Appointment by a patient (so the pending list holds the follow-up
-  requests), no-show, setting a referral to COMPLETED or CANCELLED, View Activity Log, the iCal
-  export. Prescriptions, payments and invoices are excluded from Iteration III.
+  requests), no-show, setting a referral to COMPLETED or CANCELLED, View Activity Log.
+  Prescriptions, payments and invoices are excluded from Iteration III.
 - Updating or retiring a resource is not implemented: the schema has no retired status and the
   contracts define no such operation. A resource used by appointments or requirements is never
   deleted. A later version could add a `retired` column (excluded from new requirements and
@@ -296,6 +381,9 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
 - The slots freed by a cancellation or a reschedule and the "did not answer" calls are remembered per
   program session (until a user switch or exit); the schema has no column for them. After a restart a
   freed slot whose offer was declined or not answered can still be booked, but not offered again.
+- iCal export: one start date and no end date; one file per export (no automatic subscription or
+  upload); the referral type is derived from the issuing professional (no column); the clinic time
+  zone is fixed (`America/Toronto`); times are written in UTC, so no VTIMEZONE block is needed.
 - Two programs on the same database: each sees the other's changes only after a restart, but
   a booking is always checked against the database before it is saved.
 
@@ -304,5 +392,7 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
   `Diagnosis`, `Role`, `Referral` with its draft life cycle, external physicians in
   `HealthcareProfessional`)
 - `ats.controller`: Console (controller), ReferralWarning and CsvFile
+- `ats.calendar`: the iCalendar Gateway (`CalendarGateway`, `IcsCalendarGateway`, `IcsWriter`,
+  `CalendarExportException`)
 - `ats.persistence`: Database, SchemaInstaller, mappers, DataLoader, Seeder
 - `ats.ui`: Menu (console UI and start-up)

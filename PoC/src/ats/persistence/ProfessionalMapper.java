@@ -69,4 +69,14 @@ public class ProfessionalMapper extends Mapper {
                 resolve(result, r.getLong(1), "professional").addLocation(resolve(locations, r.getLong(2), "location")));
         return result;
     }
+
+    // the stored professional with this professional id or licence number (case ignored): TRUE if it is
+    // an external physician, FALSE if a clinic professional, null if there is none
+    public Boolean isExternal(String professionalId) {
+        Boolean[] external = {null};
+        query("find professional " + professionalId, "SELECT is_external FROM healthcare_professionals "
+                + "WHERE professional_code = ? COLLATE NOCASE OR licence_number = ? COLLATE NOCASE",
+                r -> external[0] = r.getInt(1) == 1, professionalId, professionalId);
+        return external[0];
+    }
 }

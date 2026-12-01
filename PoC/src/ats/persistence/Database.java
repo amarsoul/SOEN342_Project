@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
  * Owns the single JDBC connection to the SQLite database and the transaction boundaries
  * (ARCHITECTURE-PROPOSAL.md section 4.1, OPEN-DECISIONS.md D-30).
  *
- * Transactions are managed ONLY with SQL statements: BEGIN IMMEDIATE, COMMIT, ROLLBACK,
+ * Transactions are managed ONLY with SQL statements: BEGIN IMMEDIATE (BEGIN DEFERRED for a
+ * read-only snapshot), COMMIT, ROLLBACK,
  * SAVEPOINT, ROLLBACK TO and RELEASE. JDBC auto-commit stays on for the whole life of the
  * connection; this class never calls setAutoCommit(false), commit(), rollback() or
  * setSavepoint(), because with the Xerial driver mixing the two styles fails
@@ -158,12 +159,26 @@ public final class Database implements AutoCloseable {
      * wrapped once in a PersistenceException with the SQLException as cause.
      */
     public <T> T inTransaction(Work<T> work) {
+        return transaction("BEGIN IMMEDIATE", work);
+    }
+
+    /**
+     * Runs read-only work on one consistent snapshot: BEGIN DEFERRED, work, COMMIT (ROLLBACK on
+     * failure). No write lock is taken: SQLite holds only a shared lock while the work reads, so a
+     * read-only operation (the iCal export) sees one committed state and never blocks other programs
+     * longer than its reads. The work must not write. Nested in an open transaction, it joins it.
+     */
+    public <T> T inReadTransaction(Work<T> work) {
+        return transaction("BEGIN DEFERRED", work);
+    }
+
+    private <T> T transaction(String beginStatement, Work<T> work) {
         checkUsable();
         if (depth > 0) {
             return joinTransaction(work);
         }
 
-        begin();   // throws PersistenceException if no transaction could be started
+        begin(beginStatement);   // throws PersistenceException if no transaction could be started
         depth = 1;
         rollbackOnly = false;
         try {
@@ -219,9 +234,9 @@ public final class Database implements AutoCloseable {
         }
     }
 
-    private void begin() {
+    private void begin(String beginStatement) {
         try {
-            execute("BEGIN IMMEDIATE");
+            execute(beginStatement);
         } catch (SQLException e) {
             // no transaction was started, so there is nothing to roll back
             if (isBusy(e)) {

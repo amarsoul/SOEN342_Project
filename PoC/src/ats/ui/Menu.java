@@ -214,6 +214,9 @@ public class Menu {
                     case "17":
                         resources();
                         break;
+                    case "18":
+                        exportCalendar();
+                        break;
                     case "0":
                         running = false;
                         break;
@@ -275,6 +278,7 @@ public class Menu {
         }
         if (role.isAdministrative()) {
             System.out.println("17. Resources" + (role == Role.CLINIC_ADMINISTRATOR ? " and service requirements" : " (view)"));
+            System.out.println("18. Export appointments to iCalendar (.ics)");
         }
         System.out.println("0. Exit");
     }
@@ -989,6 +993,52 @@ public class Menu {
         String chosen = ask("Entry to offer the slot to (Enter for " + first + ")");
         long id = chosen.isEmpty() ? first : parseEntryId(chosen);
         System.out.println(console.offerAppointment(id, slotId));
+    }
+
+    // iCal export (staff): one selection, an optional start date, the file; asks before replacing a file
+    private void exportCalendar() {
+        System.out.println("Export appointments to iCalendar");
+        System.out.println("  1. By healthcare professional");
+        System.out.println("  2. By patient");
+        System.out.println("  3. By referral type");
+        System.out.println("  0. Cancel");
+        CalendarExportSelection selection;
+        switch (ask("Export choice")) {
+            case "1" -> {
+                for (HealthcareProfessional hp : console.getProfessionals()) {
+                    System.out.println("  " + hp);
+                }
+                selection = CalendarExportSelection.byProfessional(ask("Professional id"));
+            }
+            case "2" -> selection = CalendarExportSelection.byPatient(ask("Patient id (for example PT1)"));
+            case "3" -> selection = CalendarExportSelection.byReferralType(ReferralType.parse(ask(
+                    "Referral type (INTERNAL = issued by a clinic professional, EXTERNAL = from an external physician)")));
+            default -> {
+                System.out.println("Nothing was exported.");
+                return;
+            }
+        }
+        String date = ask("Start date YYYY-MM-DD (Enter for today, " + SystemDate.today() + ")");
+        LocalDate from = date.isEmpty() ? null : parseDate(date);
+        String path = ask("Output file (Enter for " + Console.DEFAULT_CALENDAR_FILE + ")");
+        boolean overwrite = false;
+        if (console.calendarFileExists(path)) {
+            if (!ask("The file " + (path.isEmpty() ? Console.DEFAULT_CALENDAR_FILE : path) + " exists. Replace it (y/n)")
+                    .equalsIgnoreCase("y")) {
+                System.out.println("Nothing was exported; the existing file was kept.");
+                return;
+            }
+            overwrite = true;
+        }
+        Console.CalendarExport result = console.exportCalendar(selection, from, path, overwrite);
+        if (result.exported() == 0) {
+            System.out.println("No booked appointment matches " + result.selection() + " from " + result.fromDate()
+                    + "; the calendar has no event.");
+        } else {
+            System.out.println("Exported " + result.exported() + " appointment" + (result.exported() == 1 ? "" : "s")
+                    + " for " + result.selection() + " from " + result.fromDate() + ".");
+        }
+        System.out.println("Calendar file: " + result.file());
     }
 
     private long entryId() {

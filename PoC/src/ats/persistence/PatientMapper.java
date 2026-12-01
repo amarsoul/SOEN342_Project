@@ -45,4 +45,9 @@ public class PatientMapper extends Mapper {
     public long count() {
         return queryLong("count the patients", "SELECT COUNT(*) FROM patients");
     }
+
+    // true if a patient with this patient id (case ignored) is stored
+    public boolean exists(String patientId) {
+        return exists("find patient " + patientId, "SELECT 1 FROM patients WHERE patient_code = ? COLLATE NOCASE", patientId);
+    }
 }

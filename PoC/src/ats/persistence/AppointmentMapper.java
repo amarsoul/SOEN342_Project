@@ -2,6 +2,8 @@ package ats.persistence;
 
 import ats.domain.Appointment;
 import ats.domain.AppointmentStatus;
+import ats.domain.CalendarEvent;
+import ats.domain.CalendarExportSelection;
 import ats.domain.Consultation;
 import ats.domain.HealthcareProfessional;
 import ats.domain.Patient;
@@ -10,7 +12,10 @@ import ats.domain.Resource;
 import ats.domain.ServiceType;
 import ats.domain.TimeSlot;
 import ats.domain.UserAccount;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -226,5 +231,60 @@ public class AppointmentMapper extends Mapper {
     public int quantity(Resource r) {
         return (int) queryLong("read the quantity of " + r.getName(), "SELECT quantity FROM resources WHERE id = ?",
                 id(r, r.getName()));
+    }
+
+    // ---------------------------------------------------- iCal export (read only)
+
+    // the booked appointments of the selection on or after `from`, read from the stored rows (never from
+    // the registries, which another program may have made stale), as privacy-safe calendar events.
+    // Booked = CONFIRMED, ARRIVED, COMPLETED or NO_SHOW with an appointment number, a professional, a slot
+    // and a date with start < end; CANCELLED and REQUESTED rows are left out. Only safe columns are read:
+    // no column of patients, referrals (except the issuer's is_external flag), consultations, clinical
+    // records, nor arrival_time or additional_notes. Ordered by date, start time, number, id.
+    public List<CalendarEvent> findCalendarEvents(CalendarExportSelection selection, LocalDate from) {
+        String filter;
+        Object value;
+        switch (selection.getMode()) {
+            case PROFESSIONAL -> {
+                filter = "h.is_external = 0 AND (h.professional_code = ? COLLATE NOCASE OR h.licence_number = ? "
+                        + "COLLATE NOCASE)";
+                value = selection.getId();
+            }
+            case PATIENT -> {
+                filter = "a.patient_id = (SELECT p.id FROM patients p WHERE p.patient_code = ? COLLATE NOCASE)";
+                value = selection.getId();
+            }
+            default -> {
+                filter = "EXISTS (SELECT 1 FROM referrals r JOIN healthcare_professionals i "
+                        + "ON i.id = r.issued_by_professional_id WHERE r.id = a.referral_id AND i.is_external = ?)";
+                value = selection.getReferralType() == ats.domain.ReferralType.EXTERNAL ? 1 : 0;
+            }
+        }
+        List<Object> params = new ArrayList<>();
+        params.add(from);
+        params.add(value);
+        if (selection.getMode() == CalendarExportSelection.Mode.PROFESSIONAL) {
+            params.add(value);
+        }
+        List<CalendarEvent> events = new ArrayList<>();
+        query("read the appointments to export", "SELECT a.id, a.appointment_number, a.appointment_date, a.start_time, "
+                + "a.end_time, s.name AS service_name, h.profession, h.first_name, h.last_name, l.name AS location_name "
+                + "FROM appointments a "
+                + "JOIN service_types s ON s.id = a.service_type_id "
+                + "JOIN healthcare_professionals h ON h.id = a.professional_id "
+                + "JOIN time_slots t ON t.id = a.time_slot_id "
+                + "JOIN clinic_locations l ON l.id = t.location_id "
+                + "WHERE a.status IN ('CONFIRMED', 'ARRIVED', 'COMPLETED', 'NO_SHOW') "
+                + "AND a.appointment_number IS NOT NULL AND a.appointment_date IS NOT NULL "
+                + "AND a.start_time IS NOT NULL AND a.end_time IS NOT NULL AND a.start_time < a.end_time "
+                + "AND a.appointment_date >= ? AND " + filter + " "
+                + "ORDER BY a.appointment_date, a.start_time, a.appointment_number, a.id", r -> events.add(
+                        CalendarEvent.bookedAppointment(r.getLong("id"), r.getString("appointment_number"),
+                                date(r, "appointment_date"), time(r, "start_time"), time(r, "end_time"),
+                                r.getString("service_name"),
+                                r.getString("profession") + " " + r.getString("first_name") + " " + r.getString("last_name"),
+                                r.getString("location_name"))),
+                params.toArray());
+        return events;
     }
 }

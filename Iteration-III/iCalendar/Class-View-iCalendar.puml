@@ -1,0 +1,210 @@
+@startuml Class-View-iCalendar
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classFontStyle bold
+skinparam ArrowFontSize 11
+skinparam packageStyle rectangle
+skinparam nodesep 45
+skinparam ranksep 55
+title Appointment Tracking System - iCal export with the Gateway pattern (focused class view, Iteration III)
+
+package "ats.ui (presentation)" {
+  class Menu {
+    - console : Console
+    --
+    - exportCalendar()
+  }
+}
+
+package "ats.controller" {
+  class Console {
+    + {static} DEFAULT_CALENDAR_FILE : String = "data/exports/appointments.ics"
+    - mappers : Mappers
+    - db : Database
+    - calendarGateway : CalendarGateway
+    --
+    + exportCalendar(selection : CalendarExportSelection, fromDate : LocalDate [0..1], outputPath : String [0..1], overwrite : Boolean) : CalendarExport
+    + calendarFileExists(outputPath : String [0..1]) : Boolean
+    + setCalendarGateway(gateway : CalendarGateway)
+    - checkCalendarSelection(selection : CalendarExportSelection)
+    - calendarPath(outputPath : String [0..1]) : Path
+    - requireAdministrative(operation : String)
+  }
+  class "CalendarExport" as CalendarExport <<record>> {
+    + exported : Integer
+    + fromDate : LocalDate
+    + selection : String
+    + file : Path
+  }
+}
+
+package "ats.domain" {
+  class CalendarExportSelection {
+    - mode : Mode
+    - id : String [0..1]
+    - referralType : ReferralType [0..1]
+    --
+    + {static} byProfessional(professionalId : String) : CalendarExportSelection
+    + {static} byPatient(patientId : String) : CalendarExportSelection
+    + {static} byReferralType(type : ReferralType) : CalendarExportSelection
+    + getMode() : Mode
+    + getId() : String [0..1]
+    + getReferralType() : ReferralType [0..1]
+    + describe() : String
+  }
+  enum Mode <<enumeration>> {
+    PROFESSIONAL
+    PATIENT
+    REFERRAL_TYPE
+  }
+  enum ReferralType <<enumeration>> {
+    INTERNAL
+    EXTERNAL
+    --
+    + {static} of(r : Referral) : ReferralType
+    + {static} parse(text : String) : ReferralType
+  }
+  class "CalendarEvent" as CalendarEvent <<record>> {
+    + appointmentId : Long
+    + appointmentNumber : String
+    + date : LocalDate
+    + start : LocalTime
+    + end : LocalTime
+    + summary : String = "Booked appointment"
+    + description : String
+    + location : String
+    --
+    + {static} bookedAppointment(appointmentId, appointmentNumber,\n date, start, end, serviceName, professionalName, locationName) : CalendarEvent
+  }
+  class SystemDate {
+    + {static} today() : LocalDate
+    + {static} now() : LocalDateTime
+  }
+  class Appointment
+  class Patient
+  class HealthcareProfessional {
+    + isExternal() : Boolean
+  }
+  class Referral {
+    + getIssuedBy() : HealthcareProfessional
+  }
+}
+
+package "ats.calendar (Gateway)" {
+  interface CalendarGateway <<Gateway>> {
+    + fileExtension() : String
+    + exists(file : Path) : Boolean
+    + export(events : CalendarEvent [*], file : Path, overwrite : Boolean)
+  }
+  class IcsCalendarGateway <<Gateway implementation>> {
+    + {static} CLINIC_ZONE : ZoneId = America/Toronto
+    - writer : IcsWriter
+    - clock : Supplier<Instant> = Instant::now
+    --
+    + fileExtension() : String
+    + exists(file : Path) : Boolean
+    + export(events : CalendarEvent [*], file : Path, overwrite : Boolean)
+    - checkTarget(file : Path, overwrite : Boolean) : Path
+  }
+  class IcsWriter <<iCalendar serializer>> {
+    + {static} PRODID : String
+    - zone : ZoneId
+    --
+    + write(events : CalendarEvent [*], stamp : Instant) : String
+    + {static} uid(e : CalendarEvent) : String
+    + utc(local : LocalDateTime) : String
+    - instants(e : CalendarEvent) : ZonedDateTime [2]
+    + {static} escape(text : String) : String
+    + {static} fold(line : String) : String
+  }
+  class CalendarExportException
+}
+
+package "ats.persistence" {
+  class Database {
+    + inReadTransaction(work : Work<T>) : T
+  }
+  class AppointmentMapper {
+    + findCalendarEvents(selection : CalendarExportSelection, from : LocalDate) : CalendarEvent [*]
+  }
+  class ProfessionalMapper {
+    + isExternal(professionalId : String) : Boolean [0..1]
+  }
+  class PatientMapper {
+    + exists(patientId : String) : Boolean
+  }
+}
+
+Menu -[hidden]down- Console
+Console -[hidden]down- CalendarGateway
+Console -[hidden]down- AppointmentMapper
+IcsWriter -[hidden]down- CalendarEvent
+AppointmentMapper -[hidden]down- CalendarExportSelection
+Menu --> "1" Console : -console
+Menu ..> CalendarExportSelection : <<create>>
+Menu ..> ReferralType : parse
+Console --> "1" CalendarGateway : -calendarGateway
+Console ..> CalendarExport : <<create>>
+Console ..> Database : inReadTransaction
+Console ..> AppointmentMapper : findCalendarEvents
+Console ..> ProfessionalMapper : isExternal
+Console ..> PatientMapper : exists
+Console ..> SystemDate : today()
+Console ..> CalendarExportException : catches
+
+CalendarExportSelection --> "1" Mode : -mode
+CalendarExportSelection --> "0..1" ReferralType : -referralType
+CalendarExportSelection ..> HealthcareProfessional : selects by id
+CalendarExportSelection ..> Patient : selects by id
+ReferralType ..> Referral : of()
+Referral --> "1" HealthcareProfessional : Issued-by
+CalendarEvent ..> Appointment : represents one booked >
+
+AppointmentMapper ..> CalendarExportSelection
+AppointmentMapper ..> CalendarEvent : <<create>>
+ProfessionalMapper ..> Database
+AppointmentMapper ..> Database
+
+IcsCalendarGateway ..|> CalendarGateway
+IcsCalendarGateway --> "1" IcsWriter : -writer
+IcsCalendarGateway ..> CalendarExportException : <<throws>>
+CalendarGateway ..> CalendarEvent
+IcsWriter ..> CalendarEvent
+
+note right of CalendarEvent
+  Privacy-safe: built only by bookedAppointment(),
+  which takes no Patient, Referral, ClinicalRecord
+  or Consultation. No patient name, RAMQ/insurance
+  number, contact, birth date, diagnosis, clinical
+  reason, observation, recommendation or note.
+end note
+
+note bottom of AppointmentMapper
+  One SELECT of safe columns only, in a read-only snapshot
+  (Database.inReadTransaction: BEGIN DEFERRED ... COMMIT).
+  Booked = CONFIRMED, ARRIVED, COMPLETED or NO_SHOW with a number,
+  a professional, a slot and start < end; CANCELLED and
+  REQUESTED rows are excluded. date >= from.
+  Order: date, start time, number, id.
+end note
+
+note bottom of IcsCalendarGateway
+  Gateway (Fowler): the only class that knows the external
+  calendar format and file. Writes UTF-8 text to a temporary
+  file in the destination folder, then moves it into place.
+  DTSTAMP = clock.get(): the real export instant (Instant.now()),
+  whatever the computer's time zone; tests inject a fixed instant.
+  Another implementation (e.g. built on iCal4j) can replace it
+  through Console.setCalendarGateway().
+end note
+
+note right of Appointment
+  The in-memory Appointment objects are NOT
+  used by the export: it reads the stored rows,
+  so changes made by another program are exported.
+end note
+@enduml
