@@ -220,6 +220,9 @@ public class Menu {
                     case "19":
                         registerPatient();
                         break;
+                    case "20":
+                        requestAppointment();
+                        break;
                     case "0":
                         running = false;
                         break;
@@ -278,6 +281,8 @@ public class Menu {
         }
         if (role.isAdministrative() || role == Role.PATIENT) {
             System.out.println("16. Waiting list" + (role == Role.PATIENT ? " (my requests)" : " and telephone offers"));
+            // shown next to 16 (both roles): the lines 18, 19 and 0 stay together as before Task 11
+            System.out.println("20. Request an appointment");
         }
         if (role.isAdministrative()) {
             System.out.println("17. Resources" + (role == Role.CLINIC_ADMINISTRATOR ? " and service requirements" : " (view)"));
@@ -520,7 +525,12 @@ public class Menu {
         if (which.equals("0")) {
             return;
         }
-        System.out.println(console.selectPendingAppointment(Integer.parseInt(which)));
+        int position = Integer.parseInt(which);
+        System.out.println(console.selectPendingAppointment(position));
+        if (pending.get(position - 1).hasReservedSlot()) {
+            reservedRequestDecision();
+            return;
+        }
         try {
             String decision = ask("C = confirm with a time slot, R = reject, 0 = back").toUpperCase();
             if (decision.equals("R")) {
@@ -561,6 +571,102 @@ public class Menu {
             console.cancelPendingSelection();
             throw e;
         }
+    }
+
+
+    // Confirm Pending Appointment for a request that reserved its slot (Task 11): no new search, the
+    // reserved slot is confirmed as it is, or the request is rejected; Back leaves it pending and reserved
+    private void reservedRequestDecision() {
+        try {
+            String decision = ask("C = confirm the reserved slot, R = reject, 0 = back (the request stays pending)")
+                    .trim().toUpperCase();
+            if (decision.equals("C")) {
+                if (ask("Confirm the reserved slot (y/n)").equalsIgnoreCase("y")) {
+                    System.out.println(console.confirmPendingAppointment());
+                    return;
+                }
+            } else if (decision.equals("R")) {
+                if (ask("Reject this request; it becomes CANCELLED and its slot is freed (y/n)").equalsIgnoreCase("y")) {
+                    System.out.println(console.rejectPendingAppointment());
+                    return;
+                }
+            }
+            console.cancelPendingSelection();
+            System.out.println("Nothing was changed; the request is still pending and its slot stays reserved.");
+        } catch (RuntimeException e) {
+            console.cancelPendingSelection();
+            throw e;
+        }
+    }
+
+    // Request Appointment (Task 11): a Patient account for itself (no patient id asked), administrative
+    // staff for a patient they search first. The request is stored as REQUESTED with its slot reserved and
+    // no appointment number; staff confirm or reject it with option 13.
+    private void requestAppointment() {
+        console.requireAppointmentRequestAccess();
+        String patientId = console.requestsForOwnPatient() ? null : findPatientId();
+        System.out.println("Appointment request for " + console.startAppointmentRequest(patientId));
+        try {
+            for (ServiceType st : console.getServiceTypes()) {
+                System.out.println("  " + st);
+            }
+            String serviceId = ask("Service type id");
+            LocalDate from = parseDate(ask("From date (YYYY-MM-DD)"));
+            LocalDate to = parseDate(ask("To date (YYYY-MM-DD)"));
+            List<TimeSlot> slots;
+            try {
+                slots = console.searchAppointmentRequestSlots(serviceId, from, to);
+            } catch (DomainException e) {
+                if (!e.getMessage().equals("no slots available")) {
+                    throw e;
+                }
+                noSlotForRequest();
+                return;
+            }
+            for (TimeSlot ts : slots) {
+                System.out.println("  " + ts);
+            }
+            while (true) {
+                String slotId = ask("Slot id (or n to cancel)");
+                if (slotId.equalsIgnoreCase("n")) {
+                    console.cancelAppointmentRequest();
+                    System.out.println("Request cancelled; nothing was saved.");
+                    return;
+                }
+                try {
+                    System.out.println(console.selectAppointmentRequestSlot(slotId));
+                    break;
+                } catch (DomainException e) {
+                    System.out.println("Error: " + e.getMessage());
+                }
+            }
+            if (ask("Submit this request (y/n)").equalsIgnoreCase("y")) {
+                System.out.println(console.submitAppointmentRequest());
+            } else {
+                console.cancelAppointmentRequest();
+                System.out.println("Request cancelled; nothing was saved.");
+            }
+        } catch (RuntimeException e) {
+            console.cancelAppointmentRequest();
+            throw e;
+        }
+    }
+
+    // no slot for the request: the waiting list only if the user explicitly chooses it
+    private void noSlotForRequest() {
+        System.out.println("No slots available for this service and dates.");
+        String choice = ask("W = ask for a place on the waiting list, n = cancel the request");
+        if (!choice.equalsIgnoreCase("W")) {
+            console.cancelAppointmentRequest();
+            System.out.println("Request cancelled; nothing was saved.");
+            return;
+        }
+        String reason = ask("Reason");
+        Priority priority = console.requestsForOwnPatient() ? Priority.ROUTINE
+                : parsePriority(ask("Priority (URGENT, HIGH, ROUTINE)"));
+        String professional = ask("Requested professional id (Enter for any)");
+        WaitingListEntry w = console.addRequestToWaitingList(reason, priority, professional);
+        System.out.println("Placed on the waiting list; no appointment was requested.\n  " + w.describe());
     }
 
 

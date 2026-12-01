@@ -26,8 +26,8 @@ Also added in Iteration III, outside this folder: `System-sequence-diagrams/SSD-
 | Package | Use case | Specified | Proof of concept |
 |---|---|---|---|
 | Appointments | UC1 Book Appointment (critical) | Fully dressed | Implemented (5) |
-| | Request Appointment | Brief | **Not implemented** for patients. Only follow-up requests (CO12) create Requested appointments. |
-| | Confirm Pending Appointment | Brief | Implemented (13), for the stored follow-up requests |
+| | Request Appointment | Brief | Implemented (20), Task 11: a Patient account for its own patient, or Administrative Staff / the Clinic Administrator for a patient. The request reserves a slot and is stored as Requested with no number. Not yet in the design class diagram, SSDs, contracts or OCL (next task). |
+| | Confirm Pending Appointment | Brief | Implemented (13), for both kinds of request: a follow-up (CO12, no slot: staff choose one) and a patient request (its reserved slot is confirmed or the request rejected) |
 | | Reschedule Appointment | Brief | Implemented (15) |
 | | Cancel Appointment | Brief | Implemented (15) |
 | | Register Patient Arrival | Brief | Implemented (6) |

@@ -117,16 +117,22 @@ public class AppointmentMapper extends Mapper {
                 + "AND status = 'REQUESTED' AND appointment_number IS NULL", id(a, "appointment request"));
     }
 
-    // confirmation: the professional, slot, times, number and referral of the selection, and Requested ->
-    // Confirmed, only if the row is still pending; then the resources it needs. The follow-up link,
-    // the booked-by account and the preferred time frame are not touched. UNIQUE(time_slot_id) and the
-    // slot triggers are the final guards. Returns false if the request is no longer pending.
+    // confirmation of a request that had NO slot stored (a CO12 follow-up): the professional, slot, times,
+    // number and referral chosen by staff, and Requested -> Confirmed, only if the row is still pending and
+    // still has no slot; then the resources it needs, only if it has no allocation yet (a slotless request
+    // never has one). A request that already reserved a slot is confirmed by confirmReservedRequest, which
+    // keeps its allocations. The follow-up link, the booked-by account and the preferred time frame are not
+    // touched. UNIQUE(time_slot_id) and the slot triggers are the final guards. Returns false if the request
+    // is no longer pending, holds a slot, or has allocations.
     public boolean confirmPending(Appointment a) {
         String what = "confirm the appointment request";
         long id = id(a, "appointment request");
+        if (exists(what, "SELECT 1 FROM appointment_resources WHERE appointment_id = ?", id)) {
+            return false;
+        }
         if (execute(what, "UPDATE appointments SET appointment_number = ?, status = 'CONFIRMED', professional_id = ?, "
                         + "time_slot_id = ?, referral_id = ?, appointment_date = ?, start_time = ?, end_time = ? "
-                        + "WHERE id = ? AND status = 'REQUESTED' AND appointment_number IS NULL",
+                        + "WHERE id = ? AND status = 'REQUESTED' AND appointment_number IS NULL AND time_slot_id IS NULL",
                 a.getAppointmentNumber(), id(a.getProfessional(), "professional"), id(a.getTimeSlot(), "time slot"),
                 idOrNull(a.getReferral(), "referral"), a.getDate(), a.getStartTime(), a.getEndTime(), id) != 1) {
             return false;
@@ -138,17 +144,60 @@ public class AppointmentMapper extends Mapper {
         return true;
     }
 
-    // rejection: Requested -> Cancelled, only if the row is still pending. A cancelled appointment holds no
-    // slot and no resources (CO29 rule of the schema); the follow-up link stays. Returns false if the
-    // request is no longer pending.
-    public boolean rejectPending(Appointment a) {
+    // rejection: Requested -> Cancelled, only if the row is still pending and still holds expectedSlot (the
+    // slot it reserved, or null for a request without a stored slot). A cancelled appointment holds no slot
+    // and no resources (CO29 rule of the schema), so the reservation and its allocations are freed; the
+    // professional, date, times, referral and follow-up link stay as history. Returns false if the request
+    // is no longer pending or no longer holds expectedSlot.
+    public boolean rejectPending(Appointment a, TimeSlot expectedSlot) {
         long id = id(a, "appointment request");
         if (execute("reject the appointment request", "UPDATE appointments SET status = 'CANCELLED', time_slot_id = NULL "
-                + "WHERE id = ? AND status = 'REQUESTED' AND appointment_number IS NULL", id) != 1) {
+                + "WHERE id = ? AND status = 'REQUESTED' AND appointment_number IS NULL AND time_slot_id IS ?", id,
+                idOrNull(expectedSlot, "time slot")) != 1) {
             return false;
         }
         execute("free the resources of the rejected request", "DELETE FROM appointment_resources WHERE appointment_id = ?", id);
         return true;
+    }
+
+    // ---------------------------------------------------- Request Appointment (Task 11)
+
+    // ownership check before a reserved request is confirmed: the stored row is still this pending request,
+    // with the slot, professional, patient, service, date, times and referral this program knows, and no
+    // other appointment occupies the slot
+    public boolean isReservedRequestUnchanged(Appointment a) {
+        long id = id(a, "appointment request");
+        TimeSlot ts = a.getTimeSlot();
+        boolean same = exists("check the appointment request", "SELECT 1 FROM appointments WHERE id = ? "
+                        + "AND status = 'REQUESTED' AND appointment_number IS NULL AND time_slot_id = ? "
+                        + "AND professional_id = ? AND patient_id = ? AND service_type_id = ? AND appointment_date = ? "
+                        + "AND start_time = ? AND end_time = ? AND referral_id IS ?",
+                id, id(ts, ts.getId()), id(a.getProfessional(), "professional"), id(a.getPatient(), "patient"),
+                id(a.getServiceType(), "service type"), a.getDate(), a.getStartTime(), a.getEndTime(),
+                idOrNull(a.getReferral(), "referral"));
+        return same && !exists("check time slot " + ts.getId(), "SELECT 1 FROM appointments WHERE time_slot_id = ? "
+                + "AND id <> ?", id(ts, ts.getId()), id);
+    }
+
+    // the ids of the resources stored as allocated to a
+    public java.util.Set<Long> allocatedResourceIds(Appointment a) {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        query("read the allocations", "SELECT resource_id FROM appointment_resources WHERE appointment_id = ?",
+                r -> ids.add(r.getLong(1)), id(a, "appointment"));
+        return ids;
+    }
+
+    // confirmation of a request that reserved its slot: number and Requested -> Confirmed on the SAME row,
+    // only if it is still pending on the same slot and professional. Its appointment_resources rows were
+    // stored when it was submitted and are kept as they are: nothing is inserted, so no allocation is
+    // duplicated. Returns false if the stored row changed.
+    public boolean confirmReservedRequest(Appointment a) {
+        TimeSlot ts = a.getTimeSlot();
+        return execute("confirm the appointment request", "UPDATE appointments SET appointment_number = ?, "
+                        + "status = 'CONFIRMED' WHERE id = ? AND status = 'REQUESTED' AND appointment_number IS NULL "
+                        + "AND time_slot_id = ? AND professional_id = ?",
+                a.getAppointmentNumber(), id(a, "appointment request"), id(ts, ts.getId()),
+                id(a.getProfessional(), "professional")) == 1;
     }
 
     // the highest stored A<n> number (0 if none); read inside the confirmation transaction

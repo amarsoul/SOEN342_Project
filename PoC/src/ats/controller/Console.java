@@ -83,6 +83,11 @@ public class Console {
     //    program ends; a failed transaction keeps them (they record calls that were made).
     private final Map<String, String> freedSlots = new HashMap<>();
     private final Map<String, Set<Long>> unansweredOffers = new HashMap<>();
+    // Task 11, Request Appointment: the request being prepared in this session (not stored until submitted),
+    // the slots proposed by its last search, and whether that search found none (waiting list then allowed)
+    private Appointment currentRequest;
+    private final Set<String> requestProposedSlots = new HashSet<>();
+    private boolean requestNoSlots = false;
     private boolean broken = false;
     // the iCal export Gateway (p03.iter3.pdf: "Use Gateway pattern to interface the domain with the iCal
     // export library")
@@ -308,6 +313,229 @@ public class Console {
         currentAppointment = null;
     }
 
+
+
+    // ---------Request Appointment (Task 11) ----------------
+    //
+    // A Patient account requests an appointment for its own patient; Administrative Staff and the Clinic
+    // Administrator request one for any patient. Healthcare professionals cannot. The request reserves a
+    // bookable slot and is stored as Requested, with NO appointment number: staff confirm it (Confirm
+    // Pending Appointment, the same row then gets the next A-number) or reject it (Cancelled, slot freed).
+    // Until submitAppointmentRequest commits, nothing is stored; a selection is only held in memory.
+    // Rules: the referral rule is UC1's (a service that requires a referral needs an Open or Scheduled
+    // referral covering the professional); the referral is linked to the request but becomes Scheduled
+    // only when staff confirm it. A slot offered to a waiting-list patient is never proposed or reserved
+    // (an offer is accepted through UC1). A rejected request does not open a CO30 freed-slot offer.
+
+    // the patient a request is for: a Patient account only its own patient (the id may be blank, any other
+    // id is refused), administrative roles any registered patient; other roles are refused
+    private Patient requestPatient(String patientId) {
+        checkUsable();
+        Role role = currentUser.role();
+        if (role == Role.PATIENT) {
+            Person own = currentUser.getPerson();
+            if (!(own instanceof Patient p) || reg.patients().find(p.getPatientId()) != p) {
+                throw new DomainException("access denied: this patient account is not linked to a registered patient");
+            }
+            if (!blank(patientId) && !patientId.trim().equalsIgnoreCase(p.getPatientId())) {
+                throw new DomainException("access denied: a patient account can request appointments only for its own "
+                        + "patient");
+            }
+            return p;
+        }
+        if (!role.isAdministrative()) {
+            throw new DomainException("access denied: a " + role + " account cannot request appointments");
+        }
+        Patient p = blank(patientId) ? null : reg.patients().find(patientId.trim());
+        if (p == null) {
+            throw new DomainException("no patient with id " + (patientId == null ? "" : patientId.trim()));
+        }
+        return p;
+    }
+
+    // for the menu: refused before anything is asked when this account cannot request appointments
+    public void requireAppointmentRequestAccess() {
+        checkUsable();
+        Role role = currentUser.role();
+        if (role != Role.PATIENT && !role.isAdministrative()) {
+            throw new DomainException("access denied: a " + role + " account cannot request appointments");
+        }
+    }
+
+    // whether this account requests for itself (a Patient account): the menu then asks no patient id
+    public boolean requestsForOwnPatient() {
+        return currentUser.role() == Role.PATIENT;
+    }
+
+    // starts a request for the patient (an earlier unfinished request of this session is discarded);
+    // returns the patient's summary. Nothing is stored.
+    public String startAppointmentRequest(String patientId) {
+        Patient p = requestPatient(patientId);
+        cancelAppointmentRequest();
+        currentRequest = new Appointment(p, currentUser);   // not registered: it is not an appointment yet
+        return p.getSummary();
+    }
+
+    // the slots the request may reserve: bookable for the service (provided, free, long enough, resources),
+    // from today on inside the dates, not offered to a waiting-list patient, and (if the service requires a
+    // referral) of a professional covered by one of the patient's valid referrals. Sorted by date, time,
+    // professional and slot id. An earlier selection of this request is released (memory only).
+    public List<TimeSlot> searchAppointmentRequestSlots(String serviceTypeId, LocalDate fromDate, LocalDate toDate) {
+        Appointment a = requireRequest();
+        requestProposedSlots.clear();
+        requestNoSlots = false;
+        ServiceType st = blank(serviceTypeId) ? null : reg.serviceTypes().find(serviceTypeId.trim());
+        if (st == null) {
+            throw new DomainException("no service type with id " + (serviceTypeId == null ? "" : serviceTypeId.trim()));
+        }
+        if (fromDate == null || toDate == null) {
+            throw new DomainException("both dates are required");
+        }
+        if (fromDate.isAfter(toDate)) {
+            throw new DomainException("the from date is after the to date");
+        }
+        LocalDate today = SystemDate.today();
+        if (toDate.isBefore(today)) {
+            throw new DomainException("the date range ends on " + toDate + ", which is past");
+        }
+        a.releaseSlot();
+        a.setServiceType(st);
+        a.setPreferredTimeFrame(fromDate, toDate);
+
+        LocalDate from = fromDate.isBefore(today) ? today : fromDate;
+        boolean referralMissing = false;
+        List<TimeSlot> slots = new ArrayList<>();
+        for (HealthcareProfessional hp : st.getProviders()) {
+            if (st.isRequiresReferral() && a.getPatient().findValidReferral(st.getSpecialty(), hp) == null) {
+                referralMissing = true;
+                continue;
+            }
+            for (TimeSlot ts : hp.getBookableSlots(from, toDate, st, a)) {
+                if (ts.getOffer() == null) {
+                    slots.add(ts);
+                }
+            }
+        }
+        slots.sort(TimeSlots.BY_DATE_AND_TIME.thenComparing(TimeSlot::getId));
+        if (slots.isEmpty()) {
+            if (referralMissing && st.isRequiresReferral()
+                    && st.getProviders().stream().noneMatch(hp -> a.getPatient().findValidReferral(st.getSpecialty(), hp) != null)) {
+                throw new DomainException(st.getName() + " requires a referral and patient "
+                        + a.getPatient().getPatientId() + " has no valid referral for it");
+            }
+            requestNoSlots = true;   // the patient may now choose to be placed on the waiting list
+            throw new DomainException("no slots available");
+        }
+        for (TimeSlot ts : slots) {
+            requestProposedSlots.add(key(ts.getId()));
+        }
+        return slots;
+    }
+
+    // selects one of the slots proposed by the last search; it is checked again and held in memory only
+    public String selectAppointmentRequestSlot(String slotId) {
+        Appointment a = requireRequest();
+        if (a.getServiceType() == null) {
+            throw new DomainException("search for slots first");
+        }
+        TimeSlot ts = blank(slotId) ? null : reg.timeSlots().find(slotId.trim());
+        if (ts == null) {
+            throw new DomainException("no time slot with id " + (slotId == null ? "" : slotId.trim()));
+        }
+        if (!requestProposedSlots.contains(key(ts.getId()))) {
+            throw new DomainException("slot " + ts.getId() + " is not in the proposed list for "
+                    + a.getPreferredTimeFrame());
+        }
+        if (ts.getOffer() != null) {
+            throw new DomainException("slot " + ts.getId() + " is offered to a waiting list patient");
+        }
+        if (!a.selectSlot(ts)) {
+            throw new DomainException(a.rejectionReason(ts));
+        }
+        return a.details();
+    }
+
+    // stores the request: ONE transaction (BEGIN IMMEDIATE) re-checks the slot in the database (free, not
+    // offered, requirements unchanged, capacity, referral still valid) and inserts the Requested row with
+    // its slot and resource allocations and the log entry. No appointment number is used. On a failure
+    // nothing is stored and the data is reloaded.
+    public String submitAppointmentRequest() {
+        Appointment a = requireRequest();
+        Patient p = requestPatient(a.getPatient().getPatientId());   // the account may have changed (option 10)
+        if (p != a.getPatient()) {
+            throw new DomainException("access denied: this request is for another patient");
+        }
+        TimeSlot ts = a.getTimeSlot();
+        if (ts == null) {
+            throw new DomainException("select a time slot first");
+        }
+        if (ts.getOffer() != null) {
+            throw new DomainException("slot " + ts.getId() + " is offered to a waiting list patient");
+        }
+        Referral referral = a.getReferral();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "request appointment", "Appointment", p);
+        persist(() -> db.inTransaction(c -> {
+            recheckBooking(a, ts);
+            if (mappers.waitingList.offerOf(ts) != null) {
+                throw new DomainException("slot no longer available (offered to a waiting list patient)");
+            }
+            if (referral != null && !mappers.referrals.isActive(referral)) {
+                throw new DomainException("referral " + referral.getReferralNumber() + " is no longer valid");
+            }
+            mappers.appointments.insert(a);
+            mappers.activityLog.insert(entry);
+            return null;
+        }));
+        a.markSlotReserved();
+        reg.appointments().register(a);
+        reg.activityLog().add(entry);
+        currentRequest = null;
+        requestProposedSlots.clear();
+        requestNoSlots = false;
+        return "Appointment request submitted. Status: REQUESTED. Awaiting administrative confirmation."
+                + "\n  Date and time: " + a.getDate() + " " + a.getStartTime() + "-" + a.getEndTime()
+                + "\n  Service: " + a.getServiceType().getName()
+                + "\n  Professional: " + a.getProfessional().getProfession() + " " + a.getProfessional().getFullName()
+                + "\n  Location: " + ts.getLocation().getName()
+                + (referral == null ? "" : "\n  Referral: " + referral.getReferralNumber());
+    }
+
+    // abandons the unfinished request: only its in-memory selection is released, nothing is stored
+    public void cancelAppointmentRequest() {
+        requestProposedSlots.clear();
+        requestNoSlots = false;
+        if (currentRequest == null) {
+            return;
+        }
+        currentRequest.releaseSlot();
+        currentRequest = null;
+    }
+
+    // after a search found no slot, and only if the user chooses it: the patient is placed on the waiting
+    // list for the request's service, its specialty and dates (CO28 rules: a Patient account only itself,
+    // priority Routine; staff give the priority). The unfinished request is then discarded.
+    public WaitingListEntry addRequestToWaitingList(String reason, Priority priority, String professionalId) {
+        Appointment a = requireRequest();
+        if (a.getServiceType() == null || !requestNoSlots) {
+            throw new DomainException("a waiting list placement is offered only when no slot was found for the "
+                    + "requested service and dates");
+        }
+        ServiceType st = a.getServiceType();
+        LocalDate[] range = a.preferredDates();
+        WaitingListEntry w = requestWaitingListPlacement(a.getPatient().getPatientId(), professionalId,
+                st.getSpecialty() == null ? null : st.getSpecialty().getName(), st.getId(),
+                range[0], range[1], reason, priority);
+        cancelAppointmentRequest();
+        return w;
+    }
+
+    private Appointment requireRequest() {
+        checkUsable();
+        if (currentRequest == null) {
+            throw new DomainException("start an appointment request first");
+        }
+        return currentRequest;
+    }
 
 
     // ---------UC4 search availabilty ----------------
@@ -785,7 +1013,8 @@ public class Console {
         if (p == null) {
             throw new DomainException("no patient with id " + patientId);
         }
-        List<Appointment> today = reg.appointments().findFor(p, SystemDate.today());
+        List<Appointment> today = new ArrayList<>(reg.appointments().findFor(p, SystemDate.today()));
+        today.removeIf(Appointment::isPendingRequest);   // Task 11: a request has no number yet, it cannot arrive
         if (today.isEmpty()) {
             throw new DomainException(p.getPatientId() + " has no appointment today (" + SystemDate.today() + ")");
         }
@@ -1033,7 +1262,8 @@ public class Console {
         }
         List<Appointment> result = new ArrayList<>();
         for (Appointment a : reg.appointments().getAll()) {
-            if (a.isScheduledWith(hp) && SystemDate.today().equals(a.getDate())) {
+            // Task 11: a pending request (no number yet) is not part of the professional's day
+            if (a.isScheduledWith(hp) && SystemDate.today().equals(a.getDate()) && !a.isPendingRequest()) {
                 result.add(a);
             }
         }
@@ -1463,6 +1693,7 @@ public class Console {
     // the bookable slots for the request's service inside its preferred time frame (from today on)
     public List<TimeSlot> searchSlotsForPending() {
         Appointment a = requirePending();
+        refuseIfReserved(a);
         a.releaseSlot();   // a slot chosen earlier for this request is not kept
         pendingProposedSlots.clear();
         LocalDate[] range = pendingRange(a);
@@ -1485,6 +1716,7 @@ public class Console {
     // still bookable, referral, waiting list offer, resources); returns the appointment details
     public String selectSlotForPending(String slotId) {
         Appointment a = requirePending();
+        refuseIfReserved(a);
         TimeSlot ts = slotId == null ? null : reg.timeSlots().find(slotId);
         if (ts == null) {
             throw new DomainException("no time slot with id " + slotId);
@@ -1505,6 +1737,9 @@ public class Console {
     // all in one transaction. The follow-up link is kept.
     public String confirmPendingAppointment() {
         Appointment a = requirePending();
+        if (a.hasReservedSlot()) {
+            return confirmReservedRequest(a);
+        }
         TimeSlot ts = a.getTimeSlot();
         if (ts == null) {
             throw new DomainException("select a time slot first");
@@ -1547,8 +1782,11 @@ public class Console {
         Appointment a = requirePending();
         ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "reject pending appointment", "Appointment",
                 a.getPatient());
+        // a reserved request is rejected only if it still holds the slot this program knows; a slot chosen
+        // for a follow-up on this screen is not stored, so the stored row must have none
+        TimeSlot storedSlot = a.hasReservedSlot() ? a.getTimeSlot() : null;
         persist(() -> db.inTransaction(c -> {
-            if (!mappers.appointments.rejectPending(a)) {
+            if (!mappers.appointments.rejectPending(a, storedSlot)) {
                 throw notPending();
             }
             mappers.activityLog.insert(entry);
@@ -1560,12 +1798,14 @@ public class Console {
         pendingList = List.of();
         pendingProposedSlots.clear();
         return "The request for " + a.getPatient().getFullName() + " (" + a.getServiceType().getName()
-                + ") is CANCELLED.";
+                + ") is CANCELLED." + (storedSlot == null ? "" : " Slot " + storedSlot.getId() + " is free again.");
     }
 
-    // leaves the selected request without a decision: a slot held for it is released, nothing is stored
+    // leaves the selected request without a decision; nothing is stored. Only a slot chosen on this screen
+    // (in memory, for a request without a stored slot) is released. A slot a stored request reserved in the
+    // database is NEVER released here (Task 11): Appointment.releaseSlot() keeps it, and it is checked here too.
     public void cancelPendingSelection() {
-        if (currentPending != null) {
+        if (currentPending != null && !currentPending.hasReservedSlot()) {
             currentPending.releaseSlot();
         }
         currentPending = null;
@@ -1617,7 +1857,79 @@ public class Console {
                 + "\n  Service: " + st.getId() + " " + st.getName() + " (" + st.getDurationMinutes() + " min"
                 + (st.isRequiresReferral() ? ", referral required" : "") + ")"
                 + "\n  Preferred time frame: " + a.getPreferredTimeFrame()
-                + "\n  Status: " + a.getStatus();
+                + "\n  Status: " + a.getStatus()
+                + (a.hasReservedSlot() ? "\n  Reserved slot: " + a.getTimeSlot().getId() + " " + a.getDate() + " "
+                        + a.getStartTime() + "-" + a.getEndTime() + " with " + a.getProfessional().getProfession() + " "
+                        + a.getProfessional().getFullName() + " (" + a.getTimeSlot().getLocation().getName() + ")"
+                        + (a.getReferral() == null ? "" : "\n  Referral: " + a.getReferral().getReferralNumber())
+                        + "\n  This slot is already reserved for this request: confirm it or reject the request."
+                        : "");
+    }
+
+    // a request that reserved its slot is confirmed or rejected as it is; no other slot is chosen for it
+    private static void refuseIfReserved(Appointment a) {
+        if (a.hasReservedSlot()) {
+            throw new DomainException("this request already holds slot " + a.getTimeSlot().getId()
+                    + "; confirm the reserved slot or reject the request");
+        }
+    }
+
+    // Case A (Task 11): confirmation of a request that reserved its slot when it was submitted. Inside ONE
+    // transaction: the stored row must still be this pending request on the same slot (ownership check,
+    // never the plain "is the slot occupied" check, which would see the request itself), no other
+    // appointment may hold the slot, the stored allocations must be the ones in memory, the requirements
+    // unchanged, each allocated resource still within capacity without counting the request twice, the
+    // referral still Open or Scheduled. Then the next A-number and Requested -> Confirmed on the same row
+    // (no allocation is inserted again), referral Scheduled, log entry.
+    private String confirmReservedRequest(Appointment a) {
+        TimeSlot ts = a.getTimeSlot();
+        Referral referral = a.getReferral();
+        ActivityLogEntry entry = reg.activityLog().newEntry(currentUser, "confirm pending appointment", "Appointment",
+                a.getPatient());
+        String number = persist(() -> db.inTransaction(c -> {
+            if (!mappers.appointments.isReservedRequestUnchanged(a)) {
+                throw new DomainException("this appointment request was confirmed, rejected or changed in another "
+                        + "session; the data was reloaded");
+            }
+            // a held slot is never offered (offers are made on free slots); an offer on it means the data changed
+            if (!mappers.timeSlots.exists(ts) || ts.getOffer() != null || mappers.waitingList.offerOf(ts) != null) {
+                throw new DomainException("slot " + ts.getId() + " is no longer available; reject the request");
+            }
+            Set<Long> inMemory = new HashSet<>();
+            for (Resource r : a.getResources()) {
+                inMemory.add(r.getDbId());
+            }
+            if (!mappers.appointments.allocatedResourceIds(a).equals(inMemory)) {
+                throw new DomainException("the resources of this request were changed in another session; the data "
+                        + "was reloaded");
+            }
+            checkRequirementsUnchanged(a.getServiceType());
+            for (Resource r : a.getResources()) {
+                int need = a.getServiceType().getQuantityNeeded(r);
+                if (mappers.appointments.quantityInUse(r, ts, a) + need > mappers.appointments.quantity(r)) {
+                    throw new DomainException("slot " + ts.getId() + " is no longer available (" + r.getName()
+                            + " is fully used at that time); reject the request");
+                }
+            }
+            if (referral != null && !mappers.referrals.isActive(referral)) {
+                throw new DomainException("referral " + referral.getReferralNumber() + " is no longer valid");
+            }
+            String n = reg.appointments().nextAppointmentNumber(mappers.appointments.highestNumber());
+            a.confirm(n);
+            if (!mappers.appointments.confirmReservedRequest(a)) {
+                throw notPending();
+            }
+            if (referral != null && !mappers.referrals.markScheduled(referral)) {
+                throw new DomainException("referral " + referral.getReferralNumber() + " is no longer valid");
+            }
+            mappers.activityLog.insert(entry);
+            return n;
+        }));
+        reg.activityLog().add(entry);
+        currentPending = null;
+        pendingList = List.of();
+        pendingProposedSlots.clear();
+        return "Appointment " + number + " confirmed (the reserved slot was kept).\n  " + a.details();
     }
 
     // ============================================================================================
@@ -2433,6 +2745,7 @@ public class Console {
     // which stays in the database and can be resumed)
     private void clearWorkflows() {
         cancelBooking();
+        cancelAppointmentRequest();
         currentAvailability = null;
         arrivalPatient = null;
         currentConsultation = null;
@@ -2478,6 +2791,9 @@ public class Console {
                 : currentConsultation.getAppointment().getAppointmentNumber();
         Referral draft = currentReferral;
         currentAppointment = null;
+        currentRequest = null;
+        requestProposedSlots.clear();
+        requestNoSlots = false;
         currentAvailability = null;
         proposedSlots.clear();
         arrivalPatient = null;

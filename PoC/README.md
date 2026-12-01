@@ -24,6 +24,8 @@ Menu options:
 17. Resources and service requirements (staff view them; the clinic administrator changes them)
 18. Export appointments to iCalendar (.ics) (administrative staff and the clinic administrator)
 19. Register a new patient (administrative staff and the clinic administrator)
+20. Request an appointment (a patient account for itself; administrative staff and the clinic
+    administrator for a patient). It is printed after option 16 so that 18, 19 and 0 stay together.
 
 The menu shows the options of the current user's role; the controller (`Console`) checks the
 role again for every operation, so a hidden option cannot be used either.
@@ -117,10 +119,13 @@ A real log in (passwords, sessions) is outside this PoC.
 | Add a resource, define a service requirement | Clinic Administrator only | no |
 | Export appointments to iCalendar (option 18) | yes | no |
 | Register a new patient (option 19) | yes | no |
+| Request an appointment for a patient (option 20) | yes | no |
 
-A patient account (created with option 19) may request a waiting list placement for its own
-patient only, always ROUTINE, and see its own entries. It cannot register patients, search patients
-or book appointments.
+A patient account (created with option 19) may request an appointment (option 20) and a waiting
+list placement for its own patient only (always ROUTINE), and see its own waiting list entries. It
+cannot register patients, search patients, book appointments directly (option 5) or confirm
+requests. A patient account is chosen with `--user` or option 10: this is a demo account selector,
+not authentication.
 
 ## Register a new patient (option 19, staff)
 Enter the first and last name (required), the date of birth (required, YYYY-MM-DD, not in the
@@ -140,6 +145,28 @@ and an optional username for a demo patient account. Press Enter to skip an opti
 - The new patient can be searched and booked right away (option 5): this is UC1 extension 3a,
   "no patient matches", followed by Register Patient. Option 5 itself is unchanged, so register the
   patient with option 19 first, then book with option 5.
+
+## Request an appointment (option 20)
+- **As a patient:** start with `--user <username>` (an account created with option 19), choose
+  option 20, then the service type, the from and to dates and one of the proposed slots, and answer
+  `y` to submit. No patient id is asked: the request is always for the account's own patient.
+- **As staff:** option 20, search the patient (name, RAMQ, birth date or phone), then the same steps.
+- Proposed slots: from today on inside the dates, of a professional who provides the service, free,
+  long enough, with enough resources, not offered to a waiting list patient, and, if the service
+  needs a referral, of a professional covered by one of the patient's own Open or Scheduled referrals.
+  They are sorted by date, time, professional and slot id; only a slot of the last search is accepted.
+- On submission the slot is checked again in the database and the request is saved in one
+  transaction: one appointment row with status REQUESTED and **no appointment number**, its slot,
+  professional, date and times, service, requester and referral, the resource allocations and a log
+  entry. The slot is now held: nobody else can book or request it. The message is "Appointment
+  request submitted. Status: REQUESTED. Awaiting administrative confirmation." with the date, time,
+  service and professional. The referral stays as it was until staff confirm the request.
+- Answering `n`, or the end of the input, before submission saves nothing and frees the slot.
+- No slot found: answer `W` to ask for a place on the waiting list (a patient: ROUTINE, for itself;
+  staff choose the priority), or `n` to stop. Nothing is placed without that answer.
+- A slot offered to a waiting list patient is never proposed: offers are still accepted through
+  booking (option 5). A rejected request does not start a telephone offer (only a cancellation or a
+  reschedule does, CO30).
 
 ## Register patient arrival (option 6, staff)
 Search the patient (name, RAMQ, birth date or phone); the program lists that patient's
@@ -196,13 +223,22 @@ SCHEDULED (it can serve further appointments). A referral recorded by another ru
 after a restart.
 
 ## Confirm or reject a pending appointment (option 13, staff)
-Lists the appointment requests that are still pending (in this version: the follow-up requests made
-during consultations), with the service, the preferred dates and the consultation they come from.
-Choose one, then `C` to see the free slots of that service inside the preferred dates, pick a slot and
-confirm: the appointment gets its number, professional, slot and times and becomes CONFIRMED (the
-referral rule, resources and waiting list offers are checked as in a booking). Or `R` to reject: the
-request becomes CANCELLED and is kept, with its link to the consultation. If another program decided
-the same request first, yours is refused and nothing changes.
+Lists the appointment requests that are still pending, oldest first. There are two kinds:
+
+- **Follow-up request** (made during a consultation, CO12): no slot yet. Choose it, then `C` to see
+  the free slots of that service inside the preferred dates, pick a slot and confirm: the appointment
+  gets its number, professional, slot and times and becomes CONFIRMED (the referral rule, resources
+  and waiting list offers are checked as in a booking). Or `R` to reject: the request becomes
+  CANCELLED and is kept, with its link to the consultation.
+- **Patient request** (option 20): it already holds a slot, shown as "Reserved slot". The choices
+  are `C` to confirm that same slot (no new search; the same row gets the next appointment number
+  and becomes CONFIRMED, its referral becomes SCHEDULED, its resources are kept, not allocated a
+  second time), `R` to reject (CANCELLED, no number, the slot and the resources are free again, the
+  history is kept), or `0` to go back. Going back, answering `n` or leaving the program never frees
+  the reserved slot.
+
+If another program decided or changed the same request first, yours is refused, the data is reloaded
+and nothing changes.
 
 ## Cancel or reschedule an appointment (option 15, staff)
 Search the patient, choose one of their requested, confirmed or arrived appointments, then:
@@ -326,7 +362,7 @@ Diagrams: `Iteration-III/iCalendar/Class-View-iCalendar.puml` and
 `Iteration-III/iCalendar/Sequence-Export-iCalendar.puml` (PNG next to them).
 
 ## Tests
-`mvn clean test` runs 307 JUnit 5 tests on the real SQLite driver (no mock database). Every
+`mvn clean test` runs 355 JUnit 5 tests on the real SQLite driver (no mock database). Every
 test uses an in-memory database or a temporary file, never `data/ats.db`.
 
 - `ats.persistence`: schema and triggers, transactions and savepoints, schema installer,
@@ -337,12 +373,16 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
   external), referral bookings, pending appointment confirmation, waiting list placement,
   cancellation, telephone offers, rescheduling and resource management, and Register Patient
   (`RegisterPatientTest`: validation, roles, numbering after a restart and with two programs,
-  the optional patient account, rollback of each insert, search and booking of the new patient)
+  the optional patient account, rollback of each insert, search and booking of the new patient),
+  and Request Appointment (`RequestAppointmentTest`: roles, slot search and selection, referral and
+  waiting list rules, no number used, held slot and resources, confirming the reserved slot without a
+  second allocation, rejection, Back before and after a restart, two programs, rollback of each step,
+  and the unchanged booking, cancellation, offers, iCal, overlap and requirement rules)
 - `ats.ui`: the real program driven by scripted input, with restarts, `--reset`, `--user`, the
   consultation scenario, the referral and confirmation scenario, and the waiting list, offer,
   resource and reschedule scenario (`LifecycleConsoleTest`, three runs with restarts), and the
-  iCal export (`CalendarConsoleTest`, three runs with restarts), and option 19
-  (`RegisterPatientConsoleTest`)
+  iCal export (`CalendarConsoleTest`, three runs with restarts), option 19
+  (`RegisterPatientConsoleTest`), and options 20 and 13 (`RequestAppointmentConsoleTest`)
 - `ats.calendar`: the iCalendar text (structure, CRLF, UTC and daylight saving time, escaping,
   folding of UTF-8 text, empty calendar, stable UID) and the files (folders, `.ics` names, overwrite
   only when confirmed, no partial file after a failure)
@@ -412,8 +452,12 @@ enforces it:
   the Clinic Administrator account comes only from the `--setup-clinic-admin` demo option.
 - Register Patient does not check for a possible duplicate person (same name and birth date with no
   insurance number), and a registered patient's details cannot be changed in the console.
-- Not implemented: Request Appointment by a patient (so the pending list holds the follow-up
-  requests), Manage Healthcare
+- Request Appointment: a patient cannot withdraw its own request (staff reject it); a requirement
+  added after a request was submitted is not allocated to it (like a booking); the program has no
+  notification, so a patient learns the decision from the clinic. A request for today that is still
+  pending is not listed for arrival (option 6) or in the professional's day (option 8) until it is
+  confirmed.
+- Not implemented: Manage Healthcare
   Professionals and Manage Clinic Locations (they come from the starting data and the CSV import),
   no-show, setting a referral to COMPLETED or CANCELLED, View Activity Log (the log is stored but
   has no menu option). Prescriptions, payments and invoices are excluded from Iteration III.

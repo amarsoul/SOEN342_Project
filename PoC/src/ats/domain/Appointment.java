@@ -28,6 +28,10 @@ private LocalDateTime arrivalTime;
 private String additionalNotes;
 private Consultation consultation;          // Conducted-during, 0..1
 private Consultation followUpOf;            // Requests-follow-up, 0..1 (CO12)
+// Task 11 (Request Appointment): true while a STORED request holds its slot in the database (the slot
+// was reserved when the request was submitted, or the request was loaded with its slot). A slot chosen
+// in memory during a session (UC1, or staff choosing a slot for a follow-up) is not a reservation.
+private boolean slotReserved;
 
 
 
@@ -55,6 +59,8 @@ a.date = date;
 a.startTime = startTime;
 a.endTime = endTime;
 a.preferredTimeFrame = preferredTimeFrame;
+// a stored request with a slot holds it in the database (Request Appointment, Task 11)
+a.slotReserved = status == AppointmentStatus.REQUESTED && timeSlot != null;
 return a;
 }
 
@@ -453,7 +459,11 @@ return null;
 // the follow-up link (Requests-follow-up) is kept as history.
 public void reject() {
 checkPendingRequest();
+if (hasReservedSlot()) {
+releaseReservation();
+} else {
 releaseSlot();
+}
 status = AppointmentStatus.CANCELLED;
 }
 
@@ -465,7 +475,9 @@ return patient.getPatientId() + " " + patient.getFullName()
 + ", preferred " + (preferredTimeFrame == null ? "-" : preferredTimeFrame)
 + (followUpOf == null ? "" : ", follow-up of appointment " + followUpOf.getAppointment().getAppointmentNumber()
 + " (" + followUpOf.getAppointment().getProfessional().getFullName() + ", " + followUpOf.getDate() + ")")
-+ ", requested by " + bookedBy.getUsername();
++ ", requested by " + bookedBy.getUsername()
++ (hasReservedSlot() ? ", reserved slot " + timeSlot.getId() + " " + date + " " + startTime + "-" + endTime
++ " with " + professional.getFullName() : "");
 }
 
 
@@ -528,13 +540,48 @@ return old;
 }
 
 
-// free the slot if book is cancelled or rescheduled
+// free the slot if book is cancelled or rescheduled. Only a slot chosen in memory is released: a slot
+// reserved in the database by a stored request (Task 11) is kept, so leaving a screen never frees it.
+// It is freed only by reject() after the rejection is stored.
 public void releaseSlot() {
     
-if (timeSlot != null) {
+if (timeSlot != null && !hasReservedSlot()) {
 releaseEarlierSelection(null);
 }
 
+}
+
+
+// ---------------- Task 11: Request Appointment ----------------
+
+// a stored request whose slot is reserved in the database (status Requested, no number, slot held)
+public boolean hasReservedSlot() {
+return slotReserved && status == AppointmentStatus.REQUESTED && appointmentNumber == null && timeSlot != null;
+}
+
+
+// after the request is stored with its slot (submitAppointmentRequest COMMIT): the hold is now persistent
+public void markSlotReserved() {
+if (status != AppointmentStatus.REQUESTED || appointmentNumber != null || timeSlot == null || isNew()) {
+throw new DomainException("only a stored appointment request with a time slot can reserve it");
+}
+slotReserved = true;
+}
+
+
+// rejection of a request that reserved its slot (after the database change): the slot and the resources
+// are freed; professional, date, times and referral stay as history, like the stored row
+private void releaseReservation() {
+if (timeSlot.getOccupant() == this) {
+timeSlot.setOccupant(null);
+}
+timeSlot.setAvailable(true);
+timeSlot = null;
+for (Resource res : resources) {
+res.deallocate(this);
+}
+resources.clear();
+slotReserved = false;
 }
 
 
