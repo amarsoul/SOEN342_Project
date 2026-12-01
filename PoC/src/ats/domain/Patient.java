@@ -9,16 +9,25 @@ public class Patient extends Person{
     private final String patientId;
     private final LocalDate dateOfBirth;
     private final String insuranceNumber;
+    // Task 10: the optional postal address (patients.address); null if not known
+    private final String address;
     // referal is about patients
     private final List<Referral> referrals = new ArrayList<>();
     // Has ClinicalRecord (1..1): set once, when the record is opened or loaded
     private ClinicalRecord clinicalRecord;
 
     public Patient(String patientId, String firstName, String lastName,String phone, LocalDate dateOfBirth, String insuranceNumber) {
+        this(patientId, firstName, lastName, phone, dateOfBirth, insuranceNumber, null);
+    }
+
+    // Task 10 (Register Patient): with the optional address
+    public Patient(String patientId, String firstName, String lastName, String phone, LocalDate dateOfBirth,
+                   String insuranceNumber, String address) {
         super(firstName, lastName, phone);
         this.patientId = patientId;
         this.dateOfBirth = dateOfBirth;
         this.insuranceNumber = insuranceNumber;
+        this.address = address;
     }
 
     public String getPatientId() {
@@ -31,6 +40,10 @@ public class Patient extends Person{
 
     public String getInsuranceNumber() {
         return insuranceNumber;
+    }
+
+    public String getAddress() {
+        return address;
     }
 
     public ClinicalRecord getClinicalRecord() {

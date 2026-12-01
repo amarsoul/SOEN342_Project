@@ -57,7 +57,7 @@ Also added in Iteration III, outside this folder: `System-sequence-diagrams/SSD-
 | | Allocate Resources to Appointment | Brief | Implemented inside booking (CO4) |
 | | Check Resource Availability | Brief | Implemented (`Resource.hasCapacity`, re-checked in the booking transaction) |
 | Calendar export | Export Appointments to iCalendar (.ics) | Brief (Iteration III) | Implemented (18) |
-| Administration and Access | Register Patient | Brief | **Not implemented**: the demo database is seeded with three patients |
+| Administration and Access | Register Patient | Brief | Implemented (19): patient id, clinical record and an optional demo patient account in one transaction (Task 10; not yet in the design class diagram) |
 | | Create Professional User Account | No text (Iteration III addition) | Implemented (7) |
 | | Manage Healthcare Professionals | Brief | **Not implemented**: professionals come from the seed data and the CSV import |
 | | Manage Clinic Locations | Brief | **Not implemented**: locations come from the seed data and the CSV import |

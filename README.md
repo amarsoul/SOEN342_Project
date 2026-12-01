@@ -21,6 +21,7 @@ The Appointment Tracking System helps a clinic manage patients, healthcare profe
 
 ### Main features of the proof of concept
 - Availability: import and export of CSV time slots, Make Availability (UC5) and Verify Availability (UC4).
+- Patients: Register Patient (patient id, clinical record and an optional demo patient account), Search Patient.
 - Appointments: Book Appointment (UC1) with referral, resource and waiting-list checks; confirm or reject pending requests; cancel; reschedule; register patient arrival.
 - Consultations (UC2): observations, diagnoses, treatment recommendations, follow-up requests and additional notes when the appointment is closed.
 - Referrals: Issue Referral (UC3), record external referrals, and view a patient's referrals.
@@ -38,13 +39,13 @@ Java 17, Maven, SQLite (JDBC driver `org.xerial:sqlite-jdbc`) and JUnit 5. The s
 ### Build, run and test
 From the `PoC` folder:
 
-    mvn clean test                                   # 284 JUnit tests
+    mvn clean test                                   # 307 JUnit tests
     mvn package                                      # builds target/ats.jar
     java -jar target/ats.jar --today 2026-11-30 --db data/ats.db
 
 `PoC/README.md` explains:
 - the launch options (`--db`, `--today`, `--user`, `--reset`, `--setup-clinic-admin`);
-- the demo accounts and the menu options 1 to 18;
+- the demo accounts and the menu options 1 to 19;
 - each workflow, persistence and privacy.
 
 ### Final Iteration III artifacts
@@ -65,6 +66,6 @@ Other documents:
 
 ### Limitations
 - `--user` and menu option 10 only select a demo account. There is no password authentication.
-- Specified use cases that are not implemented: Request Appointment by a patient, Register Patient, Manage Healthcare Professionals, Manage Clinic Locations, View Activity Log (the log is stored but has no menu option), and marking a no-show. Professionals and slots come from the CSV import or Make Availability; patients come from the starting data.
+- Specified use cases that are not implemented: Request Appointment by a patient, Manage Healthcare Professionals, Manage Clinic Locations, View Activity Log (the log is stored but has no menu option), and marking a no-show. Professionals and slots come from the CSV import or Make Availability; patients come from the starting data or Register Patient (option 19).
 - Partly implemented: View Clinical Record (one consultation at a time), Manage Predefined Resources (add and view, no update or retire), and Manage Professional Schedule (no change or deletion of an existing availability).
 - The full list, with menu options, is in `Iteration-III/UML/README.md`; the differences between the OCL rules and the code are in `Iteration-III/OCL/OCL-EXPLANATION.md`.

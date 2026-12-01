@@ -23,6 +23,7 @@ Menu options:
 16. Waiting list and telephone offers (staff; a patient account sees only its own requests)
 17. Resources and service requirements (staff view them; the clinic administrator changes them)
 18. Export appointments to iCalendar (.ics) (administrative staff and the clinic administrator)
+19. Register a new patient (administrative staff and the clinic administrator)
 
 The menu shows the options of the current user's role; the controller (`Console`) checks the
 role again for every operation, so a hidden option cannot be used either.
@@ -98,6 +99,9 @@ A real log in (passwords, sessions) is outside this PoC.
   exists, then option 7: enter the professional id (for example `HP1`) and a new username (3 to
   30 letters, digits, `.`, `_` or `-`, for example `atremblay`). The account is linked to the
   existing professional; no second person is created. Importing a CSV never creates accounts.
+- **Give a patient an account:** when registering the patient (option 19), type a username (same
+  rules as above). The account has the role PATIENT and is linked to that new patient only. Leave the
+  username empty to register the patient without an account.
 - **Use it:** restart with `--user atremblay`, or choose option 10 and type the username. Switching
   drops any unfinished booking or availability; an underway consultation stays stored.
 
@@ -112,9 +116,30 @@ A real log in (passwords, sessions) is outside this PoC.
 | View resources and requirements | yes | no |
 | Add a resource, define a service requirement | Clinic Administrator only | no |
 | Export appointments to iCalendar (option 18) | yes | no |
+| Register a new patient (option 19) | yes | no |
 
-A patient account (not created by the console) may request a waiting list placement for its own
-patient only, always ROUTINE, and see its own entries.
+A patient account (created with option 19) may request a waiting list placement for its own
+patient only, always ROUTINE, and see its own entries. It cannot register patients, search patients
+or book appointments.
+
+## Register a new patient (option 19, staff)
+Enter the first and last name (required), the date of birth (required, YYYY-MM-DD, not in the
+future), then the optional phone, address and health insurance number (RAMQ or a private insurer),
+and an optional username for a demo patient account. Press Enter to skip an optional field.
+
+- The program gives the next patient id (`PT4`, `PT5`, ...) and opens the patient's clinical record
+  with the matching number (`CR4`, ...). The number is read from the database inside the transaction,
+  so it continues after a restart and is never given twice when two programs use the same file.
+- An insurance number that is not given is stored as empty (NULL); no number is invented. A number
+  already registered for another patient is refused (case and spaces around it are ignored).
+- A username already used by any account (case ignored) is refused; then nothing is saved.
+- The patient, the clinical record, the optional account and the log entries are saved in one
+  transaction: if any of them fails, nothing is saved.
+- The success message shows the patient id and the record number, and only the last two characters
+  of the insurance number.
+- The new patient can be searched and booked right away (option 5): this is UC1 extension 3a,
+  "no patient matches", followed by Register Patient. Option 5 itself is unchanged, so register the
+  patient with option 19 first, then book with option 5.
 
 ## Register patient arrival (option 6, staff)
 Search the patient (name, RAMQ, birth date or phone); the program lists that patient's
@@ -301,7 +326,7 @@ Diagrams: `Iteration-III/iCalendar/Class-View-iCalendar.puml` and
 `Iteration-III/iCalendar/Sequence-Export-iCalendar.puml` (PNG next to them).
 
 ## Tests
-`mvn clean test` runs 284 JUnit 5 tests on the real SQLite driver (no mock database). Every
+`mvn clean test` runs 307 JUnit 5 tests on the real SQLite driver (no mock database). Every
 test uses an in-memory database or a temporary file, never `data/ats.db`.
 
 - `ats.persistence`: schema and triggers, transactions and savepoints, schema installer,
@@ -310,11 +335,14 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
   make availability, CSV import/export, restart (identifiers continue after a restart),
   user roles, arrival, consultations, follow-up requests, clinical transactions, referrals (UC3 and
   external), referral bookings, pending appointment confirmation, waiting list placement,
-  cancellation, telephone offers, rescheduling and resource management
+  cancellation, telephone offers, rescheduling and resource management, and Register Patient
+  (`RegisterPatientTest`: validation, roles, numbering after a restart and with two programs,
+  the optional patient account, rollback of each insert, search and booking of the new patient)
 - `ats.ui`: the real program driven by scripted input, with restarts, `--reset`, `--user`, the
   consultation scenario, the referral and confirmation scenario, and the waiting list, offer,
   resource and reschedule scenario (`LifecycleConsoleTest`, three runs with restarts), and the
-  iCal export (`CalendarConsoleTest`, three runs with restarts)
+  iCal export (`CalendarConsoleTest`, three runs with restarts), and option 19
+  (`RegisterPatientConsoleTest`)
 - `ats.calendar`: the iCalendar text (structure, CRLF, UTC and daylight saving time, escaping,
   folding of UTF-8 text, empty calendar, stable UID) and the files (folders, `.ics` names, overwrite
   only when confirmed, no partial file after a failure)
@@ -380,10 +408,12 @@ enforces it:
   clinical record and every denied attempt are logged too. The table is append-only.
 
 ## Limitations (not in this PoC yet)
-- No real authentication (see Users and roles). The console creates no patient accounts; the
-  Clinic Administrator account comes only from the `--setup-clinic-admin` demo option.
+- No real authentication (see Users and roles). Patient accounts are created only with option 19;
+  the Clinic Administrator account comes only from the `--setup-clinic-admin` demo option.
+- Register Patient does not check for a possible duplicate person (same name and birth date with no
+  insurance number), and a registered patient's details cannot be changed in the console.
 - Not implemented: Request Appointment by a patient (so the pending list holds the follow-up
-  requests), Register Patient (the three patients come from the starting data), Manage Healthcare
+  requests), Manage Healthcare
   Professionals and Manage Clinic Locations (they come from the starting data and the CSV import),
   no-show, setting a referral to COMPLETED or CANCELLED, View Activity Log (the log is stored but
   has no menu option). Prescriptions, payments and invoices are excluded from Iteration III.

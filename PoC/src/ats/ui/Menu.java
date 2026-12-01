@@ -217,6 +217,9 @@ public class Menu {
                     case "18":
                         exportCalendar();
                         break;
+                    case "19":
+                        registerPatient();
+                        break;
                     case "0":
                         running = false;
                         break;
@@ -279,6 +282,7 @@ public class Menu {
         if (role.isAdministrative()) {
             System.out.println("17. Resources" + (role == Role.CLINIC_ADMINISTRATOR ? " and service requirements" : " (view)"));
             System.out.println("18. Export appointments to iCalendar (.ics)");
+            System.out.println("19. Register a new patient");
         }
         System.out.println("0. Exit");
     }
@@ -308,6 +312,29 @@ public class Menu {
         UserAccount account = console.createProfessionalAccount(ask("Professional id"), ask("New username"));
         System.out.println("Account " + account.getUsername() + " created for " + account.getPerson().getFullName()
                 + ". Start the program with --user " + account.getUsername() + " or use option 10.");
+    }
+
+
+    // Register Patient (Task 10): identification and contact details, optional insurance number and an
+    // optional demo patient account; the system gives the patient id and opens the clinical record
+    private void registerPatient() {
+        console.requirePatientRegistrationAccess();
+        System.out.println("Register a new patient (press Enter to skip an optional field)");
+        String first = ask("First name");
+        String last = ask("Last name");
+        LocalDate born = parseDate(ask("Date of birth (YYYY-MM-DD)"));
+        String phone = ask("Phone (optional)");
+        String address = ask("Address (optional)");
+        String insurance = ask("Health insurance number, RAMQ or private (optional)");
+        String username = ask("Username of a demo patient account (optional, Enter for none)");
+        Console.PatientRegistration r = console.registerPatient(new Console.NewPatient(first, last, phone, born,
+                insurance, address, username));
+        System.out.println(r.summary());
+        System.out.println("Patient id: " + r.patientId() + "   Clinical record: " + r.recordNumber());
+        if (r.username() != null) {
+            System.out.println("Start the program with --user " + r.username() + " or use option 10 to work as this "
+                    + "patient (account selection, not a log in).");
+        }
     }
 
 

@@ -68,7 +68,6 @@ The checks were run on 2026-12-01, on branch `main` at `7732e89` plus the uncomm
 
 - Not implemented:
   - Request Appointment by a patient (staff book through UC1; follow-ups create pending requests);
-  - Register Patient;
   - Manage Healthcare Professionals;
   - Manage Clinic Locations;
   - View Activity Log (the log is stored);
@@ -82,6 +81,6 @@ The checks were run on 2026-12-01, on branch `main` at `7732e89` plus the uncomm
 
 ## Remaining risks
 
-1. p03.iter3.pdf says the project is "expected to be fully functional". The use cases above that are not implemented, especially Register Patient and a patient's Request Appointment, which the Iteration I problem statement mentions, may cost marks.
+1. p03.iter3.pdf says the project is "expected to be fully functional". The use cases above that are not implemented, especially a patient's Request Appointment, which the Iteration I problem statement mentions, may cost marks. Register Patient was added in Task 10 (menu option 19, 307 tests); the design class diagram does not show its new operations yet.
 2. Contracts are missing for the operations added in Iteration III.
 3. The `iteration-3` tag must point to the final pushed commit that includes the Task 9 files.

@@ -665,6 +665,116 @@ public class Console {
 
 
 
+    // ------------- Register Patient (Administrative Staff, Task 10) -------------
+
+    // what staff enter: identification and contact details, the optional health insurance number (RAMQ or
+    // private insurer) and an optional username for a demo PATIENT account (blank = no account)
+    public record NewPatient(String firstName, String lastName, String phone, LocalDate dateOfBirth,
+                             String insuranceNumber, String address, String username) {}
+
+    // what registerPatient returns: the new identifiers and a summary that does not show the full
+    // insurance number. username is null when no account was created.
+    public record PatientRegistration(String patientId, String recordNumber, String username, String summary) {}
+
+    // refuses a user who may not register patients (the menu calls it before asking for the details)
+    public void requirePatientRegistrationAccess() {
+        requireAdministrative("register patients");
+    }
+
+    public PatientRegistration registerPatient(String firstName, String lastName, String phone, LocalDate dateOfBirth,
+                                               String insuranceNumber, String address, String username) {
+        return registerPatient(new NewPatient(firstName, lastName, phone, dateOfBirth, insuranceNumber, address, username));
+    }
+
+    // Register Patient (also UC1 extension 3a): the system assigns the next PT<n>, opens the clinical record
+    // CR<n>, optionally creates a PATIENT account for this patient only, and logs the registration, all in
+    // ONE transaction (BEGIN IMMEDIATE). The number and the uniqueness of the insurance number and username
+    // are checked against the database inside the transaction, so another program that registered patients
+    // since start-up is taken into account. If anything fails, nothing is stored and memory is reloaded.
+    public PatientRegistration registerPatient(NewPatient form) {
+        requireAdministrative("register patients");
+        if (form == null) {
+            throw new DomainException("the patient's details are missing");
+        }
+        Patients.Details details = Patients.Details.of(form.firstName(), form.lastName(), form.phone(),
+                form.dateOfBirth(), form.insuranceNumber(), form.address());
+        String ins = details.insuranceNumber();
+        if (ins != null && reg.patients().findByInsuranceNumber(ins) != null) {
+            throw new DomainException("the health insurance number is already registered for patient "
+                    + reg.patients().findByInsuranceNumber(ins).getPatientId());
+        }
+        String name = blank(form.username()) ? null : form.username().trim();
+        if (name != null) {
+            if (!name.matches("[A-Za-z0-9._-]{3,30}")) {
+                throw new DomainException("a username has 3 to 30 letters, digits, '.', '_' or '-'");
+            }
+            if (reg.users().find(name) != null) {
+                throw new DomainException("the username " + name + " is already used");
+            }
+        }
+        int knownHighest = reg.patients().highestNumber();
+        Patient[] saved = {null};
+        UserAccount[] account = {null};
+        List<ActivityLogEntry> entries = new ArrayList<>();
+        boolean otherProgram = persist(() -> db.inTransaction(c -> {
+            if (ins != null) {
+                String holder = mappers.patients.findByInsuranceNumber(ins);
+                if (holder != null) {
+                    throw new DomainException("the health insurance number is already registered for patient " + holder);
+                }
+            }
+            if (name != null && mappers.users.roleOf(name) != null) {
+                throw new DomainException("the username " + name + " is already used");
+            }
+            int storedHighest = mappers.patients.highestNumber();
+            Patient p = reg.patients().newPatient(reg.patients().nextPatientId(storedHighest), details);
+            mappers.patients.insert(p);   // the patient and its clinical record (Dependent Mapping)
+            ActivityLogEntry registered = reg.activityLog().newEntry(currentUser, "register patient", "Patient", p);
+            mappers.activityLog.insert(registered);
+            entries.add(registered);
+            UserAccount u = null;
+            if (name != null) {
+                u = new UserAccount(name, Role.PATIENT.accountRole(), p);   // always the patient just registered
+                mappers.users.insert(u);
+                ActivityLogEntry created = reg.activityLog().newEntry(currentUser, "create user account", "UserAccount", p);
+                mappers.activityLog.insert(created);
+                entries.add(created);
+            }
+            saved[0] = p;
+            account[0] = u;
+            return storedHighest > knownHighest;
+        }));
+        Patient p = saved[0];
+        if (otherProgram) {
+            // another program registered patients since start-up: reload, so they are known here too
+            reloadAfterCommit();
+            p = reg.patients().find(p.getPatientId());
+        } else {
+            reg.patients().register(p);
+            if (account[0] != null) {
+                reg.users().register(account[0]);
+            }
+            entries.forEach(reg.activityLog()::add);
+        }
+        String recordNumber = p.getClinicalRecord().getRecordNumber();
+        String username = account[0] == null ? null : account[0].getUsername();
+        String summary = "Patient " + p.getPatientId() + " " + p.getFullName() + " registered (born " + p.getDateOfBirth()
+                + "). Clinical record " + recordNumber + " opened. "
+                + (p.getInsuranceNumber() == null ? "No health insurance number recorded."
+                        : "Health insurance number recorded (" + masked(p.getInsuranceNumber()) + ").")
+                + (username == null ? " No patient account was created."
+                        : " Patient account " + username + " created (demo account selector, no password).");
+        return new PatientRegistration(p.getPatientId(), recordNumber, username, summary);
+    }
+
+    // only the last 2 characters of an insurance number are shown
+    private static String masked(String insuranceNumber) {
+        String s = insuranceNumber.replace(" ", "");
+        return s.length() <= 4 ? "****" : "*".repeat(s.length() - 2) + s.substring(s.length() - 2);
+    }
+
+
+
     // ------------- Register Patient Arrival (Administrative Staff) -------------
 
     // after Search Patient: the patient's appointments of today (step 2 of the use case)
