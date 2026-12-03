@@ -1,6 +1,6 @@
 package ats.domain;
 
-// What an iCal export selects (p03.iter3.pdf, iCal Integration): exactly ONE of a clinic healthcare
+// What an iCal export selects (Iteration III requirements, iCal Integration): exactly ONE of a clinic healthcare
 // professional, a patient or a type of referral. The constructor is private, so a selection can only
 // be made by one of the three factories and always has exactly one filter.
 public final class CalendarExportSelection {

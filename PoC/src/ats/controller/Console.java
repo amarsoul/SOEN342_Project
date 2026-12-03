@@ -40,7 +40,7 @@ import java.util.Set;
 // Appointment, the waiting list (CO20, CO28, CO30-CO34, acceptance through UC1) and the resources
 // (CO35, CO36, with the D-09 check of existing bookings). Every status change is a conditional SQL
 // update from the expected status, so a change made by another program is refused, never overwritten.
-// Task 7: iCal export (staff): the booked appointments of a professional, a patient or a referral type
+// iCal export (staff): the booked appointments of a professional, a patient or a referral type
 // are read from the database in one read-only snapshot as privacy-safe CalendarEvents and handed to the
 // CalendarGateway, which alone knows the iCalendar format and writes the .ics file.
 public class Console {
@@ -83,13 +83,13 @@ public class Console {
     //    program ends; a failed transaction keeps them (they record calls that were made).
     private final Map<String, String> freedSlots = new HashMap<>();
     private final Map<String, Set<Long>> unansweredOffers = new HashMap<>();
-    // Task 11, Request Appointment: the request being prepared in this session (not stored until submitted),
+    // Request Appointment: the request being prepared in this session (not stored until submitted),
     // the slots proposed by its last search, and whether that search found none (waiting list then allowed)
     private Appointment currentRequest;
     private final Set<String> requestProposedSlots = new HashSet<>();
     private boolean requestNoSlots = false;
     private boolean broken = false;
-    // the iCal export Gateway (p03.iter3.pdf: "Use Gateway pattern to interface the domain with the iCal
+    // the iCal export Gateway (Iteration III requirements: "Use Gateway pattern to interface the domain with the iCal
     // export library")
     private CalendarGateway calendarGateway = new IcsCalendarGateway();
 
@@ -315,7 +315,7 @@ public class Console {
 
 
 
-    // ---------Request Appointment (Task 11) ----------------
+    // ---------Request Appointment ----------------
     //
     // A Patient account requests an appointment for its own patient; Administrative Staff and the Clinic
     // Administrator request one for any patient. Healthcare professionals cannot. The request reserves a
@@ -893,7 +893,7 @@ public class Console {
 
 
 
-    // ------------- Register Patient (Administrative Staff, Task 10) -------------
+    // ------------- Register Patient (Administrative Staff) -------------
 
     // what staff enter: identification and contact details, the optional health insurance number (RAMQ or
     // private insurer) and an optional username for a demo PATIENT account (blank = no account)
@@ -1014,7 +1014,7 @@ public class Console {
             throw new DomainException("no patient with id " + patientId);
         }
         List<Appointment> today = new ArrayList<>(reg.appointments().findFor(p, SystemDate.today()));
-        today.removeIf(Appointment::isPendingRequest);   // Task 11: a request has no number yet, it cannot arrive
+        today.removeIf(Appointment::isPendingRequest);   // a pending request has no number yet, it cannot arrive
         if (today.isEmpty()) {
             throw new DomainException(p.getPatientId() + " has no appointment today (" + SystemDate.today() + ")");
         }
@@ -1262,7 +1262,7 @@ public class Console {
         }
         List<Appointment> result = new ArrayList<>();
         for (Appointment a : reg.appointments().getAll()) {
-            // Task 11: a pending request (no number yet) is not part of the professional's day
+            // a pending request (no number yet) is not part of the professional's day
             if (a.isScheduledWith(hp) && SystemDate.today().equals(a.getDate()) && !a.isPendingRequest()) {
                 result.add(a);
             }
@@ -1803,7 +1803,7 @@ public class Console {
 
     // leaves the selected request without a decision; nothing is stored. Only a slot chosen on this screen
     // (in memory, for a request without a stored slot) is released. A slot a stored request reserved in the
-    // database is NEVER released here (Task 11): Appointment.releaseSlot() keeps it, and it is checked here too.
+    // database is NEVER released here: Appointment.releaseSlot() keeps it, and it is checked here too.
     public void cancelPendingSelection() {
         if (currentPending != null && !currentPending.hasReservedSlot()) {
             currentPending.releaseSlot();
@@ -1874,7 +1874,7 @@ public class Console {
         }
     }
 
-    // Case A (Task 11): confirmation of a request that reserved its slot when it was submitted. Inside ONE
+    // Case A: confirmation of a request that reserved its slot when it was submitted. Inside ONE
     // transaction: the stored row must still be this pending request on the same slot (ownership check,
     // never the plain "is the slot occupied" check, which would see the request itself), no other
     // appointment may hold the slot, the stored allocations must be the ones in memory, the requirements
@@ -2369,7 +2369,7 @@ public class Console {
 
     // CO30: the next eligible entry gets the free slot: Waiting -> Offered, the slot held for that patient
     // (it stays available, CO21 rule 2). Precondition (CO30): the slot was freed by cancelAppointment() or,
-    // as the Task 6 extension, by confirmReschedule(), in this session (freedSlots); an ordinary free slot
+    // as the reschedule extension, by confirmReschedule(), in this session (freedSlots); an ordinary free slot
     // is refused. Rechecked in the database: the slot is free and not offered, the entry is still Waiting,
     // and the stored ranking puts it next. Answering an existing offer (UC1, CO31-CO33) needs no session.
     public String offerAppointment(long entryId, String slotId) {
@@ -2660,7 +2660,7 @@ public class Console {
         }
     }
 
-    // ------------- iCal export (Administrative Staff, p03.iter3.pdf "iCal Integration") -------------
+    // ------------- iCal export (Administrative Staff, Iteration III "iCal Integration") -------------
 
     // Exports the booked appointments of the selection (a clinic professional, a patient or a referral
     // type) from fromDate (null = SystemDate.today()) to an .ics file (blank path = DEFAULT_CALENDAR_FILE).

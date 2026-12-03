@@ -160,7 +160,7 @@ public class AppointmentMapper extends Mapper {
         return true;
     }
 
-    // ---------------------------------------------------- Request Appointment (Task 11)
+    // ---------------------------------------------------- Request Appointment
 
     // ownership check before a reserved request is confirmed: the stored row is still this pending request,
     // with the slot, professional, patient, service, date, times and referral this program knows, and no

@@ -9,7 +9,7 @@ public class Patient extends Person{
     private final String patientId;
     private final LocalDate dateOfBirth;
     private final String insuranceNumber;
-    // Task 10: the optional postal address (patients.address); null if not known
+    // the optional postal address (patients.address); null if not known
     private final String address;
     // referal is about patients
     private final List<Referral> referrals = new ArrayList<>();
@@ -20,7 +20,7 @@ public class Patient extends Person{
         this(patientId, firstName, lastName, phone, dateOfBirth, insuranceNumber, null);
     }
 
-    // Task 10 (Register Patient): with the optional address
+    // Register Patient: with the optional address
     public Patient(String patientId, String firstName, String lastName, String phone, LocalDate dateOfBirth,
                    String insuranceNumber, String address) {
         super(firstName, lastName, phone);

@@ -1,6 +1,6 @@
 @startuml UC-View-Consultations-Referrals
 ' Supplementary view of Use-Case-Diagram-Iteration-III.puml (the authoritative, complete diagram).
-' Issue Prescription (extended UC2 in Iteration II) is excluded by p03.iter3.pdf.
+' Issue Prescription (extended UC2 in Iteration II) is excluded from Iteration III.
 left to right direction
 skinparam shadowing false
 skinparam defaultFontName Arial

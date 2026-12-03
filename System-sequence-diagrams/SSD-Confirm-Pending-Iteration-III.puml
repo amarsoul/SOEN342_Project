@@ -1,5 +1,5 @@
 @startuml SSD-Confirm-Pending-Iteration-III
-' Iteration III (Task 12): Confirm Pending Appointment, system operations of ats.controller.Console (CO44 to CO50).
+' Iteration III: Confirm Pending Appointment, system operations of ats.controller.Console (CO44 to CO50).
 ' Two forms of pending request: (A) a patient request that reserved its slot (CO41);
 ' (B) a follow-up request without a slot (CO12). Black box: no internal object or mapper is shown.
 ' Design-level view of form A: Interaction-diagrams/Iteration-III/Confirm-Reserved-Request.puml

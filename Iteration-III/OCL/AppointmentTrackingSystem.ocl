@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Appointment Tracking System - OCL constraints (SOEN 342, Iteration III)
 --
--- The six business rules of p03.iter3.pdf ("Formal Specifications"), written
+-- The six business rules of the Iteration III specification ("Formal Specifications"), written
 -- against the Iteration III design class diagram
 -- (Class-diagram/Design-class-diagram.puml, package ats.domain).
 -- Explanation: OCL-EXPLANATION.md. Validation: OCL-VALIDATION.md.
@@ -16,7 +16,7 @@
 -- operation is used.
 --
 -- Time intervals are half-open: [startTime, endTime). 09:00-09:30 and
--- 09:30-10:00 do not overlap (p03.iter3.pdf, footnote 1).
+-- 09:30-10:00 do not overlap (Iteration III specification, footnote 1).
 --
 -- The helper definitions (def) below are not business rules. They name
 -- sub-expressions that several rules share.

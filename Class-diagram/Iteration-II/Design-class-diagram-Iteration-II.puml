@@ -1,6 +1,6 @@
 @startuml Design-class-diagram-Iteration-II
 ' HISTORICAL copy of the Iteration II design class diagram (git: Class-diagram/Design-class-diagram.puml before Iteration III).
-' Contains Prescription, PrescriptionLineItem, Medication and Medications, which p03.iter3.pdf excludes. Not maintained.
+' Contains Prescription, PrescriptionLineItem, Medication and Medications, which Iteration III excludes. Not maintained.
 hide circle
 hide empty members
 skinparam classAttributeIconSize 0

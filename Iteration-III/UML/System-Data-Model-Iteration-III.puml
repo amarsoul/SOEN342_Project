@@ -7,7 +7,7 @@
 ' the multiplicity next to the referencing table is * unless the column is UNIQUE (0..1),
 ' the one next to the referenced table is 1 (NOT NULL) or 0..1 (nullable).
 ' Every association was checked against PRAGMA foreign_key_list on a database built from
-' schema.sql (validation script check_data_model.py in the Task 8 review package).
+' schema.sql (validation script check_data_model.py, kept outside the repository).
 ' Regenerate: plantuml -tpng System-Data-Model-Iteration-III.puml
 left to right direction
 hide circle
@@ -350,7 +350,7 @@ note as Rules
   No resource double-booking at booking time: application (Resource.hasCapacity and
     AppointmentMapper.quantityInUse re-check in the same transaction). The DB only guards
     later quantity changes (resource triggers).
-  Not persisted (excluded by p03.iter3.pdf): prescriptions, medications, invoices, payments.
+  Not persisted (excluded from Iteration III): prescriptions, medications, invoices, payments.
 end note
 note as Triggers
   <b>Triggers (11)</b>

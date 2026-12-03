@@ -28,7 +28,7 @@ private LocalDateTime arrivalTime;
 private String additionalNotes;
 private Consultation consultation;          // Conducted-during, 0..1
 private Consultation followUpOf;            // Requests-follow-up, 0..1 (CO12)
-// Task 11 (Request Appointment): true while a STORED request holds its slot in the database (the slot
+// Request Appointment: true while a STORED request holds its slot in the database (the slot
 // was reserved when the request was submitted, or the request was loaded with its slot). A slot chosen
 // in memory during a session (UC1, or staff choosing a slot for a follow-up) is not a reservation.
 private boolean slotReserved;
@@ -59,7 +59,7 @@ a.date = date;
 a.startTime = startTime;
 a.endTime = endTime;
 a.preferredTimeFrame = preferredTimeFrame;
-// a stored request with a slot holds it in the database (Request Appointment, Task 11)
+// a stored request with a slot holds it in the database (Request Appointment)
 a.slotReserved = status == AppointmentStatus.REQUESTED && timeSlot != null;
 return a;
 }
@@ -541,7 +541,7 @@ return old;
 
 
 // free the slot if book is cancelled or rescheduled. Only a slot chosen in memory is released: a slot
-// reserved in the database by a stored request (Task 11) is kept, so leaving a screen never frees it.
+// reserved in the database by a stored request is kept, so leaving a screen never frees it.
 // It is freed only by reject() after the rejection is stored.
 public void releaseSlot() {
     
@@ -552,7 +552,7 @@ releaseEarlierSelection(null);
 }
 
 
-// ---------------- Task 11: Request Appointment ----------------
+// ---------------- Request Appointment ----------------
 
 // a stored request whose slot is reserved in the database (status Requested, no number, slot held)
 public boolean hasReservedSlot() {

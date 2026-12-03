@@ -3,13 +3,13 @@
 ' Source of truth: the Java code in PoC/src/ats (checked with javap on the compiled classes).
 ' Shown: every production class except private helper types (Console.RowPlan, Console.Step,
 ' Mapper.RowReader, SchemaInstaller.SchemaObject/State) and the Menu.EndOfInput signal.
-' Task 12: updated for Register Patient (Task 10) and Request Appointment (Task 11): the records
+' Includes patient registration and appointment requests: the records
 ' Console.NewPatient, Console.PatientRegistration and Patients.Details, PatientMapper in its own box,
 ' Appointment.slotReserved (memory only, derived from the stored row; not a column).
 ' Trivial getters/setters, constructors, restore(...) factories, toString/equals/hashCode are omitted.
 ' Associations come from Java fields (navigability = the class that holds the reference);
 ' dashed arrows are dependencies (parameter, local variable or creation, no field).
-' Excluded by p03.iter3.pdf and not in the code: Prescription, PrescriptionLineItem, Medication,
+' Excluded from the Iteration III scope and not in the code: Prescription, PrescriptionLineItem, Medication,
 ' Medications, Invoice, Payment. The Iteration II diagram is kept in Class-diagram/Iteration-II/.
 ' Detailed views: Class-diagram/Views/DCD-*-Iteration-III.puml
 ' Regenerate: plantuml -tpng Design-class-diagram.puml
@@ -72,7 +72,7 @@ package "ats.controller" {
     .. accounts and arrival ..
     + switchUser(newUsername : String) : UserAccount
     + createProfessionalAccount(professionalId : String, newUsername : String) : UserAccount
-    .. Register Patient (Task 10) ..
+    .. Register Patient ..
     + requirePatientRegistrationAccess()
     + registerPatient(form : NewPatient) : PatientRegistration
     .. arrival ..
@@ -109,7 +109,7 @@ package "ats.controller" {
     + selectRescheduleSlot(slotId : String) : String
     + confirmReschedule() : FreedSlot
     + cancelReschedule()
-    .. Request Appointment (Task 11) ..
+    .. Request Appointment ..
     + requireAppointmentRequestAccess()
     + requestsForOwnPatient() : boolean
     + startAppointmentRequest(patientId : String) : String
@@ -788,7 +788,7 @@ note bottom of CalendarGateway
 end note
 note right of Appointment
   Two forms of a pending request (status REQUESTED, no appointmentNumber):
-  (A) patient request (Request Appointment, Task 11): has a TimeSlot, professional,
+  (A) patient request (Request Appointment): has a TimeSlot, professional,
       date, times and Is-allocated Resources; the row holds the slot in SQLite.
       slotReserved is true (set by markSlotReserved after the COMMIT, or by restore
       for a stored REQUESTED row with a slot). It is NOT a column.

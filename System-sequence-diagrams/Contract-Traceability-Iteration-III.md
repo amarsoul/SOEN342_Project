@@ -1,6 +1,6 @@
 # Contract Traceability (Iteration III)
 
-Every operation contract of `Operation-contracts.md` (CO1 to CO64), with the use case it belongs to, the `ats.controller.Console` method that implements it, its persistent effect, and the JUnit test files that call that method. The table was generated in Task 12 from the contracts file, the compiled `Console` class (`javap`) and the test sources (`PoC/test`), by the script `make_traceability.py` of the Task 12 review package. 355 JUnit tests pass on JDK 17 on commit `d31e5b5` (the documentation changes of Task 12 change no Java code).
+Every operation contract of `Operation-contracts.md` (CO1 to CO64), with the use case it belongs to, the `ats.controller.Console` method that implements it, its persistent effect, and the JUnit test files that call that method. The table was generated from the contracts file, the compiled `Console` class (`javap`) and the test sources (`PoC/test`) by a script (`make_traceability.py`) kept outside the repository. 355 JUnit tests pass on JDK 17.
 
 **Persistent effect.**
 - *Read-only:* nothing is changed.
@@ -23,7 +23,7 @@ The last column lists test files whose source calls the method. It shows where t
 | CO8 | recordObservations() | UC2 | `Console.recordObservations` | Persistent, one transaction | ArrivalTest, CancelAppointmentTest, ClinicalTransactionTest, ConsultationTest, FollowUpTest, PendingAppointmentTest, RequestAppointmentTest, UserAccessTest (also via Agenda) |
 | CO9 | addDiagnosis() | UC2 | `Console.addDiagnosis` | Persistent, one transaction | ClinicalTransactionTest, ConsultationTest (also via Agenda) |
 | CO10 | recordRecommendations() | UC2 | `Console.recordRecommendations` | Persistent, one transaction | ConsultationTest, FollowUpTest, RecommendationConcurrencyTest (also via Agenda) |
-| CO11 | addPrescriptionItem | UC2 (superseded) | none (superseded) | none | not implemented on purpose (p03.iter3.pdf) |
+| CO11 | addPrescriptionItem | UC2 (superseded) | none (superseded) | none | not implemented on purpose (excluded from Iteration III) |
 | CO12 | requestFollowUp() | UC2, Request Follow-up | `Console.requestFollowUp` | Persistent, one transaction | ClinicalTransactionTest, FollowUpTest, PendingAppointmentTest, RequestAppointmentTest (also via Agenda) |
 | CO13 | endConsultation() | UC2 | `Console.endConsultation` | Persistent, one transaction | ArrivalTest, CancelAppointmentTest, ClinicalTransactionTest, ConsultationTest, FollowUpTest, PendingAppointmentTest, RequestAppointmentTest, UserAccessTest (also via Agenda) |
 | CO14 | startReferral() | UC3 | `Console.startReferral` | Session state (draft) | IssueReferralTest, ReferralVisibilityTest (also via Desk) |
@@ -79,7 +79,7 @@ The last column lists test files whose source calls the method. It shows where t
 
 ## Gaps and notes
 
-- **CO11 addPrescriptionItem** is superseded: prescriptions are excluded by p03.iter3.pdf, so there is no Java method on purpose.
+- **CO11 addPrescriptionItem** is superseded: prescriptions are excluded from Iteration III, so there is no Java method on purpose.
 - **updateResource and retireResource** (Manage Predefined Resources) have neither a contract nor a Java method, and the schema has no column for a retired resource. They are listed as not implemented in `System-operations.md`.
 - **No-show, View Activity Log, Manage Healthcare Professionals, Manage Clinic Locations** have no system operation (not implemented).
 - **SSDs.** The operations of CO37 to CO50 have the SSDs `SSD-Register-Patient-Iteration-III`, `SSD-Request-Appointment-Iteration-III` and `SSD-Confirm-Pending-Iteration-III`; CO60 and CO61 have `SSD-ExportCalendar-Iteration-III`. CO51 to CO59 and CO62 to CO64 have a contract but no SSD of their own.

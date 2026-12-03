@@ -281,7 +281,7 @@ public class Menu {
         }
         if (role.isAdministrative() || role == Role.PATIENT) {
             System.out.println("16. Waiting list" + (role == Role.PATIENT ? " (my requests)" : " and telephone offers"));
-            // shown next to 16 (both roles): the lines 18, 19 and 0 stay together as before Task 11
+            // shown next to 16 (both roles): the lines 18, 19 and 0 stay together
             System.out.println("20. Request an appointment");
         }
         if (role.isAdministrative()) {
@@ -320,7 +320,7 @@ public class Menu {
     }
 
 
-    // Register Patient (Task 10): identification and contact details, optional insurance number and an
+    // Register Patient: identification and contact details, optional insurance number and an
     // optional demo patient account; the system gives the patient id and opens the clinical record
     private void registerPatient() {
         console.requirePatientRegistrationAccess();
@@ -574,7 +574,7 @@ public class Menu {
     }
 
 
-    // Confirm Pending Appointment for a request that reserved its slot (Task 11): no new search, the
+    // Confirm Pending Appointment for a request that reserved its slot: no new search, the
     // reserved slot is confirmed as it is, or the request is rejected; Back leaves it pending and reserved
     private void reservedRequestDecision() {
         try {
@@ -599,7 +599,7 @@ public class Menu {
         }
     }
 
-    // Request Appointment (Task 11): a Patient account for itself (no patient id asked), administrative
+    // Request Appointment: a Patient account for itself (no patient id asked), administrative
     // staff for a patient they search first. The request is stored as REQUESTED with its slot reserved and
     // no appointment number; staff confirm or reject it with option 13.
     private void requestAppointment() {

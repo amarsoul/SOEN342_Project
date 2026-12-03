@@ -1,5 +1,5 @@
 @startuml SSD-Request-Appointment-Iteration-III
-' Iteration III (Task 12): Request Appointment, system operations of ats.controller.Console (CO38 to CO43).
+' Iteration III: Request Appointment, system operations of ats.controller.Console (CO38 to CO43).
 ' Black box: the system is one lifeline; no internal object or mapper is shown.
 ' Design-level view of the submission: Interaction-diagrams/Iteration-III/Submit-Appointment-Request.puml
 hide footbox

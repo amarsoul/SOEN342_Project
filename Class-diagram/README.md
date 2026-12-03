@@ -12,8 +12,8 @@ Class-diagram/
 │   ├── DCD-Clinical-Referrals-Iteration-III  UC2 (no prescriptions), UC3, external referrals
 │   ├── DCD-Waitlist-Resources-Iteration-III  waiting list (CO20, CO28-CO34), resources (CO35, CO36)
 │   ├── DCD-Persistence-Gateway-Iteration-III layers, Data Mapper persistence, calendar Gateway
-│   ├── DCD-Patient-Registration-Iteration-III  Register Patient (Task 10), added in Task 12
-│   ├── DCD-Patient-Requests-Iteration-III      Request Appointment and Confirm Pending (Task 11), added in Task 12
+│   ├── DCD-Patient-Registration-Iteration-III  Register Patient
+│   ├── DCD-Patient-Requests-Iteration-III      Request Appointment and Confirm Pending (both kinds of request)
 │   └── DCD-UC1-view, DCD-UC2-view, DCD-UC3-view   HISTORICAL Iteration II views (not maintained)
 └── Iteration-II/                             the Iteration II diagram, README and validation (marked historical)
 ```
@@ -25,14 +25,14 @@ The six `DCD-*-Iteration-III` views are generated from the integrated diagram by
 | Package | Classes |
 |---|---|
 | `ats.ui` | `Menu`: the console menu and the command-line start-up (`--db`, `--today`, `--user`, `--reset`, `--setup-clinic-admin`). |
-| `ats.controller` | `Console` (facade controller for every system operation, with the role checks), its records `CalendarExport`, `ExternalReferral`, `FreedSlot`, `ImportReport`, `Preview`, `NewPatient` and `PatientRegistration` (Task 10), and `ReferralView`, `ReferralWarning`, `CsvFile`. |
+| `ats.controller` | `Console` (facade controller for every system operation, with the role checks), its records `CalendarExport`, `ExternalReferral`, `FreedSlot`, `ImportReport`, `Preview`, `NewPatient` and `PatientRegistration` (Register Patient), and `ReferralView`, `ReferralWarning`, `CsvFile`. |
 | `ats.domain` | The domain classes (`Patient`, `HealthcareProfessional`, `AdministrativeStaff`, `UserAccount`, `Appointment`, `TimeSlot`, `Availability`, `ServiceType`, `Referral`, `ClinicalRecord`, `Consultation`, `Diagnosis`, `WaitingListEntry`, `Resource`, `ResourceRequirement`, `ActivityLogEntry`, …), the enumerations, the registries (`Registries` and one registry per kind of object; `Patients.Details` is the validated input of Register Patient) and the value types used by the controller, the calendar export and the mappers (`AvailabilityCriteria`, `SlotPeriod`, `CalendarEvent`, `CalendarExportSelection`, `ReferralType`). |
 | `ats.calendar` | The Gateway: interface `CalendarGateway`, its implementation `IcsCalendarGateway`, the serializer `IcsWriter` and `CalendarExportException`. |
 | `ats.persistence` | `Database` (connection and transactions), `DataLoader` (loads the registries), `Mappers` (holds the 17 mappers), abstract `Mapper` and its 17 subclasses (`AppointmentMapper` and `PatientMapper` are drawn on their own, the other 15 in one box), `SchemaInstaller`, `Seeder`, `PersistenceException`. |
 
 Not shown as their own box: private helper types (`Console.RowPlan`, `Console.Step`, `Mapper.RowReader`, `Database.Work`/`VoidWork`, `SchemaInstaller.SchemaObject`/`State`/`Result`, `Seeder.Outcome`, `Menu.EndOfInput`, `CalendarExportSelection.Mode`, `Codes`). Trivial getters and setters, constructors, `restore(...)` factories used only by the mappers, and `toString`/`equals`/`hashCode` are omitted.
 
-Excluded by p03.iter3.pdf and therefore absent from the diagram and the code: `Prescription`, `PrescriptionLineItem`, `Medication`, `Medications`, invoices and payments.
+Excluded from the Iteration III scope and therefore absent from the diagram and the code: `Prescription`, `PrescriptionLineItem`, `Medication`, `Medications`, invoices and payments.
 
 ## Notation and decisions
 
@@ -44,7 +44,7 @@ Excluded by p03.iter3.pdf and therefore absent from the diagram and the code: `P
 - **Gateway direction.** `Console` depends on the `CalendarGateway` interface (field `calendarGateway`); `IcsCalendarGateway` realizes it. `Console` creates the default `IcsCalendarGateway` and accepts another one through `setCalendarGateway`. The gateway depends only on `ats.domain.CalendarEvent`; it does not know `Console` or the database.
 - **Role checks** are in `Console`: Clinic Administrator or Administrative Staff (`Role.isAdministrative()`) for booking, availability, accounts, Register Patient, arrival, external referrals, pending appointments, cancel, reschedule, waiting list and the calendar export; a Patient account (for its own patient) or an administrative role for Request Appointment; Clinic Administrator only for `addResource` and `defineResourceRequirement`; a Healthcare Professional for consultations and referrals.
 
-## Register Patient and Request Appointment (Tasks 10 and 11, drawn in Task 12)
+## Register Patient and Request Appointment
 
 - `Console` shows `registerPatient(form : NewPatient) : PatientRegistration` and the Request Appointment operations (`startAppointmentRequest`, `searchAppointmentRequestSlots`, `selectAppointmentRequestSlot`, `submitAppointmentRequest`, `cancelAppointmentRequest`, `addRequestToWaitingList`), plus `cancelPendingSelection` and `cancelReschedule`. Its fields `currentRequest`, `requestProposedSlots` and `requestNoSlots` are session state: nothing of an unsubmitted request is stored.
 - `Patient.address`, `Patients.findByInsuranceNumber`, `highestNumber`, `nextPatientId(storedHighest)` and `newPatient(patientId, d)`, the record `Patients.Details`, and `PatientMapper` (`insert`, `exists`, `highestNumber`, `findByInsuranceNumber`).
@@ -56,7 +56,7 @@ Excluded by p03.iter3.pdf and therefore absent from the diagram and the code: `P
 
 The Iteration II diagram was a partial design for UC1 to UC3, derived from the 18 interaction diagrams. It is kept in `Iteration-II/` with its README and validation; only its title and a header comment were changed to mark it as historical. The main differences:
 
-- Prescriptions and medications are removed (excluded by p03.iter3.pdf); CO11 is superseded.
+- Prescriptions and medications are removed (excluded from Iteration III); CO11 is superseded.
 - The diagram now covers the whole proof of concept: UC4, UC5, CSV import and export, waiting list, resources, pending confirmation, cancel, reschedule, arrival, external referrals and the iCalendar export.
 - Persistence (`ats.persistence`), the calendar Gateway (`ats.calendar`) and the presentation (`ats.ui`) are new packages.
 - Identifiers follow the code: for example `TimeSlot.id` and `ServiceType.id` instead of `slotId` and `serviceTypeId`.
@@ -70,4 +70,4 @@ plantuml -DPLANTUML_LIMIT_SIZE=16384 -tpng Design-class-diagram.puml
 cd Views && plantuml -DPLANTUML_LIMIT_SIZE=16384 -tpng DCD-*-Iteration-III.puml
 ```
 
-The views must be regenerated from the integrated diagram whenever it changes. The generator script (`make_dcd_views.py`, from Task 8, updated in Task 12 for the two new views) is in the Task 12 review package, not in the repository.
+The views must be regenerated from the integrated diagram whenever it changes. The generator script (`make_dcd_views.py`) is kept with the validation scripts, outside the repository.

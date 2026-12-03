@@ -67,7 +67,7 @@ package "ats.controller" {
       + selectRescheduleSlot(slotId : String) : String
       + confirmReschedule() : FreedSlot
       + cancelReschedule()
-      .. Request Appointment (Task 11) ..
+      .. Request Appointment ..
       + requireAppointmentRequestAccess()
       + requestsForOwnPatient() : boolean
       + startAppointmentRequest(patientId : String) : String

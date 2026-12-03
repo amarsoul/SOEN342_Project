@@ -2,7 +2,7 @@ package ats.domain;
 
 import java.util.Locale;
 
-// The "type of referral" of the iCal export (p03.iter3.pdf, iCal Integration). The model has no
+// The "type of referral" of the iCal export (Iteration III requirements, iCal Integration). The model has no
 // referral-type attribute, so the type is derived from who issued the referral (team assumption, to
 // confirm): INTERNAL = issued by a clinic healthcare professional (UC3), EXTERNAL = issued by an
 // external physician and recorded by administrative staff (HealthcareProfessional.isExternal()).

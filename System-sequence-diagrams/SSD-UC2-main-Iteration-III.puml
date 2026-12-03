@@ -1,8 +1,8 @@
 @startuml SSD-UC2-main-Iteration-III
 ' Iteration III version of SSD-UC2-main.png (which is kept unchanged as the Iteration II artifact).
-' Changes: the prescription loop (addPrescriptionItem, CO11) is removed because p03.iter3.pdf excludes
+' Changes: the prescription loop (addPrescriptionItem, CO11) is removed because Iteration III excludes
 ' prescriptions, and endConsultation takes the additional notes of the closed appointment (CO13).
-' recordRecommendations (CO10) is optional: a consultation with only a diagnosis can be ended (Task 8 review fix).
+' recordRecommendations (CO10) is optional: a consultation with only a diagnosis can be ended.
 hide footbox
 skinparam shadowing false
 skinparam monochrome true

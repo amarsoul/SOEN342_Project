@@ -1,5 +1,5 @@
 @startuml Submit-Appointment-Request
-' Iteration III (Task 12): design of CO41 submitAppointmentRequest(), as implemented in
+' Iteration III: design of CO41 submitAppointmentRequest(), as implemented in
 ' Console.submitAppointmentRequest() and Console.recheckBooking(a, ts). Messages are the Java calls.
 ' Before this operation, CO40 (selectAppointmentRequestSlot) held ts in memory only.
 hide footbox

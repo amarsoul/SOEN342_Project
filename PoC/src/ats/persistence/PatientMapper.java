@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 // patients <-> Patient. Dependent Mapping: the patient's clinical record (Has, 1..1) is opened
-// with it (ClinicalRecordMapper). Task 10: patients.address is mapped to Patient.address (optional).
+// with it (ClinicalRecordMapper). patients.address is mapped to Patient.address (optional).
 public class PatientMapper extends Mapper {
 
     public PatientMapper(Database db) {

@@ -14,7 +14,7 @@ skinparam ArrowFontSize 10
 skinparam packageStyle folder
 skinparam nodesep 45
 skinparam ranksep 60
-title Design Class Diagram (Iteration III) - View: Register Patient (Task 10)\n(next PT<n> read inside BEGIN IMMEDIATE, clinical record CR<n>, optional demo PATIENT account)
+title Design Class Diagram (Iteration III) - View: Register Patient\n(next PT<n> read inside BEGIN IMMEDIATE, clinical record CR<n>, optional demo PATIENT account)
 
 package "ats.controller" {
   class Console <<facade controller>> {
@@ -22,7 +22,7 @@ package "ats.controller" {
       - currentUser : UserAccount
       --
       + {static} open(db : Database, username : String) : Console
-      .. Register Patient (Task 10) ..
+      .. Register Patient ..
       + requirePatientRegistrationAccess()
       + registerPatient(form : NewPatient) : PatientRegistration
     }

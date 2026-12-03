@@ -1,5 +1,5 @@
 @startuml Register-Patient-Transaction
-' Iteration III (Task 12): design of CO37 registerPatient(form), as implemented in
+' Iteration III: design of CO37 registerPatient(form), as implemented in
 ' Console.registerPatient(NewPatient), Patients.Details.of, Patients.nextPatientId/newPatient,
 ' PatientMapper, UserAccountMapper and ActivityLogMapper. Messages are the Java calls.
 hide footbox

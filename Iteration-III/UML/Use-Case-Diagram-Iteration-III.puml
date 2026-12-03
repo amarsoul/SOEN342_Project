@@ -4,7 +4,7 @@
 ' plus the Iteration III use case Export Appointments to iCalendar.
 ' Which use cases are implemented, partly implemented or deferred is in the traceability
 ' table of Iteration-III/UML/README.md, not in this diagram.
-' Excluded by p03.iter3.pdf and therefore not shown: Issue Prescription, Generate Invoice,
+' Excluded from the Iteration III scope and therefore not shown: Issue Prescription, Generate Invoice,
 ' Register Payment, Record Applicable Fees, transfer to RAMQ or pharmacies.
 ' Layout: [norank] only affects placement (keeps actor-facing use cases in one column);
 ' include/extend directions are unchanged (include: base -> included, extend: extension -> base).
@@ -161,7 +161,7 @@ legend right
   Clinic Administrator inherits every Administrative Staff use case.
   External physicians do not use the system: staff record their referrals.
   "Log In" is specified; the proof of concept only has a demo account selector.
-  Not shown (excluded by p03.iter3.pdf): Issue Prescription, Generate Invoice,
+  Not shown (excluded from Iteration III): Issue Prescription, Generate Invoice,
   Register Payment, Record Applicable Fees, transfer to RAMQ or pharmacies.
   The iCalendar export writes a .ics file; there is no live calendar link.
 endlegend

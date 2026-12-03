@@ -9,63 +9,63 @@ Adam Othmani | 40287816 | GitHub: @Adamo03
 
 
 ## Project Overview
-This project documents the design and analysis of our system. The three critical use cases (UC1, UC2, UC3) cover booking appointments, recording consultations, and issuing referrals.
+The Appointment Tracking System helps a clinic manage patients, healthcare professionals and their availability, appointments, consultations, referrals, waiting lists and shared resources. It is a command-line Java application that stores its data in SQLite.
 
-The Appointment Tracking System helps a clinic manage patients, healthcare professionals, their availability, appointments, consultations, referrals, waiting lists and shared resources. The repository holds:
-- the requirements and analysis (use cases, SSDs, operation contracts, interaction diagrams);
-- the design (design class diagram, system data model, OCL constraints);
-- a working Java proof of concept that stores its data in SQLite.
+The three critical use cases are:
+- **UC1 Book Appointment:** staff find a free slot that fits the service, the referral rules and the resources, and book it for a patient.
+- **UC2 Record Consultation:** the professional records observations, diagnoses, treatment recommendations and follow-up needs, and closes the appointment with optional additional notes.
+- **UC3 Issue Referral:** a professional refers a patient to a specialty or to another professional.
+
+The system also covers Verify Availability (UC4), Make Availability (UC5), CSV import and export of time slots, patient search, external referrals, role checks for each kind of user and an append-only activity log.
+
+The repository holds the requirements and analysis (use cases, SSDs, operation contracts, interaction diagrams), the design (design class diagram, system data model, OCL constraints) and the working Java implementation in `PoC/`.
 
 
 ## Iteration III
 
-### Main features of the proof of concept
-- Availability: import and export of CSV time slots, Make Availability (UC5) and Verify Availability (UC4).
-- Patients: Register Patient (patient id, clinical record and an optional demo patient account), Search Patient.
-- Appointments: Book Appointment (UC1) with referral, resource and waiting-list checks; Request Appointment (a patient account for itself, or staff for a patient: the slot is reserved and the request waits as REQUESTED, with no number); confirm or reject pending requests; cancel; reschedule; register patient arrival.
-- Consultations (UC2): observations, diagnoses, treatment recommendations, follow-up requests and additional notes when the appointment is closed.
-- Referrals: Issue Referral (UC3), record external referrals, and view a patient's referrals.
-- Waiting list: placement, ranking and telephone offers of freed slots.
-- Resources: pooled resources with quantities, service requirements, and capacity checks at booking time.
-- iCalendar (.ics) export by professional, patient or referral type, through a Gateway, with no confidential data.
-- Persistence: SQLite through Data Mappers. Every change is saved in one transaction, and the data is still there after a restart.
-- Role checks for Administrative Staff, the Clinic Administrator and Healthcare Professionals, and an append-only activity log.
+### What Iteration III adds
+- **SQLite persistence.** Data Mappers save every change in one transaction, so appointments and records are kept between sessions.
+- **iCalendar export.** Staff export booked appointments by professional, patient or referral type to an `.ics` file. A Gateway separates the calendar format from the domain logic, and no confidential data is exported.
+- **Updated UML.** Use case diagram, design class diagram with six focused views, system data model, and the export sequence diagram.
+- **Six OCL constraints** for the business rules that UML cannot express.
+- **More of the use cases implemented:** patient registration, appointment requests that reserve a slot until staff confirm or reject them, arrival, reschedule, cancellation, waiting-list offers and resource capacity.
 
-Payments, invoices, prescriptions and transfers to RAMQ or pharmacies are excluded from Iteration III (p03.iter3.pdf).
-
-### Technology
-Java 17, Maven, SQLite (JDBC driver `org.xerial:sqlite-jdbc`) and JUnit 5. The source code is in `PoC/src`, the tests in `PoC/test`, and the database schema in `PoC/resources/schema.sql`.
+Payments, invoices, prescriptions and transfers to RAMQ or pharmacies are excluded from the Iteration III scope.
 
 ### Build, run and test
-From the `PoC` folder:
+Java 17, Maven, SQLite (`org.xerial:sqlite-jdbc`) and JUnit 5. From the `PoC` folder:
 
     mvn clean test                                   # 355 JUnit tests
     mvn package                                      # builds target/ats.jar
     java -jar target/ats.jar --today 2026-11-30 --db data/ats.db
 
-`PoC/README.md` explains:
-- the launch options (`--db`, `--today`, `--user`, `--reset`, `--setup-clinic-admin`);
-- the demo accounts and the menu options 1 to 20;
-- each workflow, persistence and privacy.
+`PoC/README.md` explains the launch options, the demo accounts, the menu options 1 to 20 and each workflow.
 
-### Final Iteration III artifacts
+### Required deliverables
 
-| Deliverable (p03.iter3.pdf) | Location |
+| Deliverable | Location |
 |---|---|
 | Updated use case diagram | `Iteration-III/UML/Use-Case-Diagram-Iteration-III.png` (`.puml` source) |
-| Updated UML class diagram | `Class-diagram/Design-class-diagram.png` (six views in `Class-diagram/Views/DCD-*-Iteration-III`) |
+| Updated UML class diagram | `Class-diagram/Design-class-diagram.png`, with six views in `Class-diagram/Views/DCD-*-Iteration-III` |
 | System data model in UML | `Iteration-III/UML/System-Data-Model-Iteration-III.png` |
-| iCalendar export: class view and sequence diagram | `Iteration-III/iCalendar/Class-View-iCalendar.png`, `Iteration-III/iCalendar/Sequence-Export-iCalendar.png` |
-| The six OCL constraints | `Iteration-III/OCL/AppointmentTrackingSystem.ocl`, explained in `Iteration-III/OCL/OCL-EXPLANATION.md` and validated in `Iteration-III/OCL/OCL-VALIDATION.md` |
+| Sequence diagram of the iCalendar export | `Iteration-III/iCalendar/Sequence-Export-iCalendar.png` (class view: `Class-View-iCalendar.png`) |
+| The six OCL constraints | `Iteration-III/OCL/AppointmentTrackingSystem.ocl` |
 | Final code with README | `PoC/` and `PoC/README.md` |
 
-Other documents:
-- Overview, use case traceability and data model decisions: `Iteration-III/UML/README.md`.
-- Submission checklist: `Iteration-III/SUBMISSION-CHECKLIST.md`.
-- Earlier artifacts, kept up to date: `use-cases.md`, `System-sequence-diagrams/` (SSDs, `Operation-contracts.md` with contracts CO1 to CO64, `System-operations.md` with the inventory of every system operation), `Interaction-diagrams/` (Iteration III designs in `Interaction-diagrams/Iteration-III/`), and `Class-diagram/README.md`. Iteration II versions are marked HISTORICAL or SUPERSEDED.
 
-### Limitations
-- `--user` and menu option 10 only select a demo account. There is no password authentication.
-- Specified use cases that are not implemented: Manage Healthcare Professionals, Manage Clinic Locations, View Activity Log (the log is stored but has no menu option), and marking a no-show. Professionals and slots come from the CSV import or Make Availability; patients come from the starting data or Register Patient (option 19). A patient's Request Appointment is option 20; a patient account is chosen with `--user` (demo account selector, not authentication).
+## Where to start
+1. This README.
+2. `PoC/README.md`: how to run the program and what each menu option does.
+3. The focused class diagram views in `Class-diagram/Views/`, starting with `DCD-Appointments-Iteration-III` and `DCD-Persistence-Gateway-Iteration-III`.
+4. The full design class diagram, `Class-diagram/Design-class-diagram.png` (74 classes), with `Class-diagram/README.md`.
+5. The other diagrams and the contracts: `Iteration-III/UML/README.md` (use case traceability and data model), `System-sequence-diagrams/` (SSDs, `Operation-contracts.md` with CO1 to CO64, `System-operations.md`) and `Interaction-diagrams/`.
+6. The OCL documentation: `Iteration-III/OCL/README.md`, then `OCL-EXPLANATION.md`.
+
+Also: `use-cases.md` (all use cases), `Iteration-III/SUBMISSION-CHECKLIST.md` (deliverables and checks), and the Iteration II diagrams, kept as history in `Iteration-II/` (domain model and use case diagram) and `Class-diagram/Iteration-II/`.
+
+
+## Limitations
+- `--user` and menu option 10 only select a demo account; there is no password authentication.
+- Not implemented: Manage Healthcare Professionals, Manage Clinic Locations, View Activity Log (the log is stored but has no menu option), and marking a no-show. Professionals and slots come from the CSV import or Make Availability.
 - Partly implemented: View Clinical Record (one consultation at a time), Manage Predefined Resources (add and view, no update or retire), and Manage Professional Schedule (no change or deletion of an existing availability).
-- The full list, with menu options, is in `Iteration-III/UML/README.md`; the differences between the OCL rules and the code are in `Iteration-III/OCL/OCL-EXPLANATION.md`.
+- The full list is in `Iteration-III/UML/README.md`; the differences between the OCL rules and the code are in `Iteration-III/OCL/OCL-EXPLANATION.md`.

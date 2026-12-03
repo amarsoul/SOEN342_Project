@@ -390,7 +390,7 @@ test uses an in-memory database or a temporary file, never `data/ats.db`.
   changes made by another program, confidential data in every mode, roles, no database change
 
 ## Business rules (OCL)
-The six business rules of p03.iter3.pdf are written in OCL in
+The six required business rules are written in OCL in
 `Iteration-III/OCL/AppointmentTrackingSystem.ocl`. `Iteration-III/OCL/OCL-EXPLANATION.md` lists,
 for each rule, the Java check, mapper check, SQLite CHECK or trigger, and transaction that
 enforces it:

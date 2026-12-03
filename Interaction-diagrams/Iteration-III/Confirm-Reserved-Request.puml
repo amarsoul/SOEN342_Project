@@ -1,5 +1,5 @@
 @startuml Confirm-Reserved-Request
-' Iteration III (Task 12): design of CO48 confirmPendingAppointment() for a request that reserved its
+' Iteration III: design of CO48 confirmPendingAppointment() for a request that reserved its
 ' slot (form A), as implemented in Console.confirmPendingAppointment() -> Console.confirmReservedRequest(a).
 ' Messages are the Java calls. The stored row is UPDATED; no appointment and no allocation is inserted.
 hide footbox

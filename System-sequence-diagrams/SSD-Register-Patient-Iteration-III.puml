@@ -1,5 +1,5 @@
 @startuml SSD-Register-Patient-Iteration-III
-' Iteration III (Task 12): Register Patient, system operation of ats.controller.Console (contract CO37).
+' Iteration III: Register Patient, system operation of ats.controller.Console (contract CO37).
 ' Black box: the system is one lifeline; no internal object or mapper is shown.
 ' Design-level view of the transaction: Interaction-diagrams/Iteration-III/Register-Patient-Transaction.puml
 hide footbox

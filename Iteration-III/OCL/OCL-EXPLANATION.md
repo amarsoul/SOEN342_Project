@@ -6,7 +6,7 @@ This document explains the six invariants in `AppointmentTrackingSystem.ocl`. Ev
 
 - **Notation.** The invariants use OCL 2 as taught in the course: `context`, `inv`, `def`, `self`, `let`, `implies`, `forAll`, `exists`, `select`, `collect`, `sum` and `asSet`. A missing value is tested with `oclIsUndefined()`, the standard OCL test for an empty `[0..1]` attribute or association end.
 - **Dates and times.** The DCD types are `LocalDate` and `LocalTime`. The OCL compares them with `=`, `<>`, `<` and `<=` only. They are read as ordered values: a time is its number of minutes since midnight, and a date is its day number. No other date or time operation is assumed.
-- **Half-open intervals.** An appointment occupies `[startTime, endTime)`. Two intervals overlap only if each one starts strictly before the other one ends. So 09:00–09:30 and 09:30–10:00 do not overlap (p03.iter3.pdf, footnote 1).
+- **Half-open intervals.** An appointment occupies `[startTime, endTime)`. Two intervals overlap only if each one starts strictly before the other one ends. So 09:00–09:30 and 09:30–10:00 do not overlap (Iteration III specification, footnote 1).
 - **Helper definitions.** The file defines six helpers with `def:`. They are not business rules; they name the sub-expressions that several rules share:
 
 | Helper | Meaning |
@@ -60,7 +60,7 @@ So 10:00–10:00 and 11:00–10:00 are rejected, and 09:00–09:30 is accepted.
 
 **E. Navigation.** Attributes `Appointment.startTime`, `endTime`, `date` and `status`; helpers `isBooked` and `isScheduled`.
 
-**F. Lifecycle.** A pending request is stored with status REQUESTED and no appointment number. There are two kinds (Task 11 made the difference):
+**F. Lifecycle.** A pending request is stored with status REQUESTED and no appointment number. There are two kinds:
 - A **follow-up request** (CO12) is stored with no slot, no date and no times. Staff choose the slot later, in Confirm Pending Appointment.
 - A **patient's appointment request** (Request Appointment, CO41) is stored **with** its reserved slot, professional, date and times, copied from the slot. It is a pending request that has times, so the comparison applies to it like to a booked appointment.
 
@@ -122,7 +122,7 @@ inv R2_ReferralIdentifiesReferringProfessional:
 - The public Iteration II constructor `Referral(String, LocalDate, String, Patient, MedicalSpecialty, HealthcareProfessional)`, and `Referrals.record(...)` which calls it, create an OPEN referral with no issuer.
 - The public nine-argument constructor (used by `Referral.restore`) also accepts a null issuer.
 
-No production workflow calls either of them in a way that leaves the issuer missing, and the only remaining use of the six-argument constructor is `MapperRoundTripTest.invalidReferralsAreNotStored`, which shows that such a referral cannot be stored. The rule was not weakened to admit these objects. Making the constructors check the issuer, or removing the unused one, would close the gap (Task 8 report, implementation issue 1).
+No production workflow calls either of them in a way that leaves the issuer missing, and the only remaining use of the six-argument constructor is `MapperRoundTripTest.invalidReferralsAreNotStored`, which shows that such a referral cannot be stored. The rule was not weakened to admit these objects. Making the constructors check the issuer, or removing the unused one, would close the gap (recorded as an implementation issue in the final UML review).
 
 ---
 

@@ -1,6 +1,6 @@
 # OCL Constraints (Iteration III)
 
-This folder holds the "OCL constraints" deliverable of p03.iter3.pdf: the six business rules of the "Formal Specifications" section, written in OCL against the Iteration III design class diagram.
+This folder holds the "OCL constraints" deliverable of Iteration III: the six business rules of the "Formal Specifications" section, written in OCL against the Iteration III design class diagram.
 
 | File | Content |
 |---|---|
@@ -10,7 +10,7 @@ This folder holds the "OCL constraints" deliverable of p03.iter3.pdf: the six bu
 
 ## The six invariants
 
-| # | Requirement (p03.iter3.pdf) | Context | Invariant |
+| # | Requirement (Iteration III specification) | Context | Invariant |
 |---|---|---|---|
 | 1 | Every appointment must have a start time earlier than its end time. | `Appointment` | `R1_AppointmentStartsBeforeItEnds` |
 | 2 | Every referral must identify a referring professional. | `Referral` | `R2_ReferralIdentifiesReferringProfessional` |
@@ -34,4 +34,4 @@ The file was parsed, type-checked and evaluated with Eclipse OCL 3.3.0 (classic,
 - 6 of 6 object-model mutations were detected;
 - 12 of 12 OCL mutants were detected.
 
-Details and limits are in `OCL-VALIDATION.md`. The evaluator and its logs are in the Task 9 review package; they are not part of the repository. In Task 12 only comments of the OCL file changed (the expressions are identical), and the same harness was run again with the same results.
+Details and limits are in `OCL-VALIDATION.md`. The evaluator and its logs are kept outside the repository. Later changes to the OCL file touched comments only (the expressions are identical), and the same validation was run again with the same results.

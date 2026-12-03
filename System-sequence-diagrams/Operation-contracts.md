@@ -130,7 +130,7 @@ When a precondition does not hold, the operation reports an error and changes no
   - c.followUpRequirements was set to followUp. (attribute modification)
 
 **Contract CO11: addPrescriptionItem** (SUPERSEDED in Iteration III, kept for traceability)
-- **Status (Iteration III):** Superseded. p03.iter3.pdf removes prescriptions from the scope. This operation and Prescription, PrescriptionLineItem and Medication are not designed, implemented or stored in Iteration III; the contract below is the Iteration II text, unchanged.
+- **Status (Iteration III):** Superseded. The Iteration III specification removes prescriptions from the scope. This operation and Prescription, PrescriptionLineItem and Medication are not designed, implemented or stored in Iteration III; the contract below is the Iteration II text, unchanged.
 - **Operation:** addPrescriptionItem(medicationId: String, dosage: String, frequency: String, duration: String, quantity: Integer)
 - **Cross References:** Use Case: Record Consultation (extension 5a), Issue Prescription
 - **Preconditions:** A consultation *c* is underway. A Medication with din = medicationId exists.
@@ -158,7 +158,7 @@ When a precondition does not hold, the operation reports an error and changes no
 **Contract CO13: endConsultation**
 - **Operation:** endConsultation(additionalNotes: String [0..1])
 - **Cross References:** Use Case: Record Consultation (steps 6-7, extension 6a)
-- **Iteration III change:** the parameter additionalNotes was added for the "additional notes" that p03.iter3.pdf asks for when an appointment is closed. In Iteration II the operation was endConsultation(), with no parameter.
+- **Iteration III change:** the parameter additionalNotes was added for the "additional notes" that the Iteration III specification asks for when an appointment is closed. In Iteration II the operation was endConsultation(), with no parameter.
 - **Preconditions:** A consultation *c* is underway and at least one clinical entry has been recorded in c: c.observations, c.treatmentRecommendations or c.followUpRequirements is set, or at least one Diagnosis is associated with c. No particular category (in particular, no Diagnosis) is required. (G) *This minimum-entry rule is a group modeling assumption, not an assignment requirement.*
 - **Postconditions:**
   - c.endTime was set to the current time. (attribute modification)
@@ -419,7 +419,7 @@ The traceability matrix of all contracts (use case, Java method, persistent effe
 
 *u* is the current demo account (see the start of this document). "u has an administrative role" means `u.role().isAdministrative()`: Administrative Staff or Clinic Administrator. Every message quoted below is the text of the `DomainException` that Java raises.
 
-#### Register Patient (Task 10)
+#### Register Patient
 
 **Contract CO37: registerPatient**
 - **Operation:** registerPatient(form: NewPatient) : PatientRegistration, where NewPatient = (firstName, lastName, phone [0..1], dateOfBirth, insuranceNumber [0..1], address [0..1], username [0..1])
@@ -442,7 +442,7 @@ The traceability matrix of all contracts (use case, Java method, persistent effe
 - **Rules:** `patients.patient_code`, `patients.insurance_number`, `clinical_records.patient_id` and `user_accounts.username` are UNIQUE; one account per person (CHECK and UNIQUE in `user_accounts`). No OCL rule is about patients.
 - **Note:** The patient account is a demo account: it is chosen with `--user` or switchUser (CO62), with no password. Register Patient does not authenticate anyone. Patient holds no reference to its account; the account refers to the Patient (`UserAccount.person`).
 
-#### Request Appointment (Task 11)
+#### Request Appointment
 
 A request goes through five operations. CO38 to CO40 and CO42 change only the controller's session state. Only CO41 stores something: the request, with its slot and resource allocations, in one transaction. A request is stored as an Appointment with status Requested and no appointmentNumber, holding its slot (form A of a pending request; form B is the follow-up of CO12, which holds no slot).
 

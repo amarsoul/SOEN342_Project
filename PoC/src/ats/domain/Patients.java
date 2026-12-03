@@ -39,7 +39,7 @@ return p;
 
 
 
-// ---------------- Task 10: Register Patient ----------------
+// ---------------- Register Patient ----------------
 
 // the identification and contact details typed by staff, checked and cleaned (names trimmed, blank optional
 // fields = null). A health insurance number that is not given stays null: no number is invented.

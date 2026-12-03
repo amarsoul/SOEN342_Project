@@ -242,5 +242,5 @@ Consultation "0..1\nconsultation" <--> "1\nappointment" Appointment
 Consultation "0..1\nfollowUpOf" <--> "*\nfollowUps" Appointment
 ActivityLogEntry "*" --> "1\nperformedBy" UserAccount
 ActivityLogEntry "*" --> "0..1\nconcerns" Patient
-note "Prescription, PrescriptionLineItem, Medication and Medications\n(Iteration II, CO11 addPrescriptionItem) are excluded by\np03.iter3.pdf: they are not in the code or the schema." as NoRx
+note "Prescription, PrescriptionLineItem, Medication and Medications\n(Iteration II, CO11 addPrescriptionItem) are excluded from\nthe Iteration III scope: they are not in the code or the schema." as NoRx
 @enduml

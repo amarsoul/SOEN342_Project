@@ -14,7 +14,7 @@ skinparam ArrowFontSize 10
 skinparam packageStyle folder
 skinparam nodesep 45
 skinparam ranksep 60
-title Design Class Diagram (Iteration III) - View: Request Appointment and Confirm Pending Appointment (Task 11)\n(patient request with a reserved slot; follow-up request without a slot)
+title Design Class Diagram (Iteration III) - View: Request Appointment and Confirm Pending Appointment\n(patient request with a reserved slot; follow-up request without a slot)
 
 package "ats.controller" {
   class Console <<facade controller>> {
@@ -40,7 +40,7 @@ package "ats.controller" {
       + selectRescheduleSlot(slotId : String) : String
       + confirmReschedule() : FreedSlot
       + cancelReschedule()
-      .. Request Appointment (Task 11) ..
+      .. Request Appointment ..
       + requireAppointmentRequestAccess()
       + requestsForOwnPatient() : boolean
       + startAppointmentRequest(patientId : String) : String

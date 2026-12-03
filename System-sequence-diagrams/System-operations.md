@@ -14,7 +14,7 @@
 - recordObservations(observations)
 - addDiagnosis(code, description)
 - recordRecommendations(treatment, followUp)
-- ~~addPrescriptionItem(medicationId, dosage, frequency, duration, quantity)~~ (superseded in Iteration III: prescriptions are excluded by p03.iter3.pdf; kept for traceability)
+- ~~addPrescriptionItem(medicationId, dosage, frequency, duration, quantity)~~ (superseded in Iteration III: prescriptions are excluded from the scope; kept for traceability)
 - requestFollowUp(serviceTypeId, preferredTimeFrame)
 - endConsultation(additionalNotes [0..1]) (Iteration III; endConsultation() in Iteration II)
 
@@ -61,7 +61,7 @@
 
 ### Inventory of every system operation (Iteration III)
 
-Every system operation, its contract in `Operation-contracts.md` and the `ats.controller.Console` method that implements it. CO37 to CO64 were added in Iteration III (Task 12) for the operations of the proof of concept that had no contract. The operations of Iterations I and II keep their numbers.
+Every system operation, its contract in `Operation-contracts.md` and the `ats.controller.Console` method that implements it. CO37 to CO64 were added in Iteration III for the operations of the proof of concept that had no contract. The operations of Iterations I and II keep their numbers.
 
 Helper calls of the menu that change nothing are not system operations and have no contract: `requirePatientRegistrationAccess()`, `requireAppointmentRequestAccess()` and `requestsForOwnPatient()` (role checks before the menu asks for input), and lookups such as `getWaitingList`, `getResources`, `getActiveAppointmentsOf`, `getMyAppointmentsToday`, `getSimilarActiveReferrals` and `findExternalPhysician`.
 
@@ -78,7 +78,7 @@ Helper calls of the menu that change nothing are not system operations and have 
 |  | recordObservations(observations) | CO8 | `recordObservations(String)` | Implemented |
 |  | addDiagnosis(code, description) | CO9 | `addDiagnosis(String, String)` | Implemented |
 |  | recordRecommendations(treatment, followUp) | CO10 | `recordRecommendations(String, String)` | Implemented |
-|  | addPrescriptionItem(...) | CO11 | none | **Superseded**: prescriptions are excluded by p03.iter3.pdf |
+|  | addPrescriptionItem(...) | CO11 | none | **Superseded**: prescriptions are excluded from Iteration III |
 |  | requestFollowUp(serviceTypeId, preferredTimeFrame) | CO12 | `requestFollowUp(String, String)` | Implemented (creates a pending request of form B, no slot) |
 |  | endConsultation(additionalNotes [0..1]) | CO13 | `endConsultation(String)` | Implemented |
 | UC3 Issue Referral | startReferral(patientId) | CO14 | `startReferral(String)` | Implemented |
@@ -104,8 +104,8 @@ Helper calls of the menu that change nothing are not system operations and have 
 | Resources | addResource(name, type, quantity, locationId [0..1]) | CO35 | `addResource(String, ResourceType, int, String)` | Implemented |
 |  | defineResourceRequirement(serviceTypeId, resourceName, quantityNeeded) | CO36 | `defineResourceRequirement(String, String, int)` | Implemented |
 |  | updateResource, retireResource | none | none | **Not implemented**: no contract, no Java method, no schema support |
-| Register Patient (Task 10) | registerPatient(form) | CO37 | `registerPatient(NewPatient)` | Implemented (menu 19) |
-| Request Appointment (Task 11) | startAppointmentRequest(patientId [0..1]) | CO38 | `startAppointmentRequest(String)` | Implemented (menu 20) |
+| Register Patient | registerPatient(form) | CO37 | `registerPatient(NewPatient)` | Implemented (menu 19) |
+| Request Appointment | startAppointmentRequest(patientId [0..1]) | CO38 | `startAppointmentRequest(String)` | Implemented (menu 20) |
 |  | searchAppointmentRequestSlots(serviceTypeId, fromDate, toDate) | CO39 | `searchAppointmentRequestSlots(String, LocalDate, LocalDate)` | Implemented |
 |  | selectAppointmentRequestSlot(slotId) | CO40 | `selectAppointmentRequestSlot(String)` | Implemented |
 |  | submitAppointmentRequest() | CO41 | `submitAppointmentRequest()` | Implemented |
