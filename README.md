@@ -1,6 +1,4 @@
 # SOEN342_Project
-SOEN 342 project (fall 2026): **Appointment Tracking System**, Concordia University, Software Requirements and Deployment. Iteration III ("Deployment and OCL") is due Wednesday 2026-12-02 at 23:59.
-
 
 ## Team Members
 Sofian Boutamo | 40313874 | GitHub: @amarsoul - Team Leader  
@@ -11,12 +9,16 @@ Adam Othmani | 40287816 | GitHub: @Adamo03
 ## Project Overview
 The Appointment Tracking System helps a clinic manage patients, healthcare professionals and their availability, appointments, consultations, referrals, waiting lists and shared resources. It is a command-line Java application that stores its data in SQLite.
 
-The three critical use cases are:
+The five critical use cases are:
 - **UC1 Book Appointment:** staff find a free slot that fits the service, the referral rules and the resources, and book it for a patient.
 - **UC2 Record Consultation:** the professional records observations, diagnoses, treatment recommendations and follow-up needs, and closes the appointment with optional additional notes.
 - **UC3 Issue Referral:** a professional refers a patient to a specialty or to another professional.
+- **UC4 Verify Availability:** staff search for available appointment slots while respecting scheduling and resource constraints.
+- **UC5 Make Availability:** staff create professional availability for selected dates and times.
 
-The system also covers Verify Availability (UC4), Make Availability (UC5), CSV import and export of time slots, patient search, external referrals, role checks for each kind of user and an append-only activity log.
+UC1–UC3 were introduced in Iteration I, and UC4–UC5 were added as critical use cases in Iteration II.
+
+The system also supports CSV import and export of time slots, patient search, external referrals, role checks for each kind of user and an append-only activity log.
 
 The repository holds the requirements and analysis (use cases, SSDs, operation contracts, interaction diagrams), the design (design class diagram, system data model, OCL constraints) and the working Java implementation in `PoC/`.
 
