@@ -71,3 +71,6 @@ Also: `use-cases.md` (all use cases), `Iteration-III/SUBMISSION-CHECKLIST.md` (d
 - Not implemented: Manage Healthcare Professionals, Manage Clinic Locations, View Activity Log (the log is stored but has no menu option), and marking a no-show. Professionals and slots come from the CSV import or Make Availability.
 - Partly implemented: View Clinical Record (one consultation at a time), Manage Predefined Resources (add and view, no update or retire), and Manage Professional Schedule (no change or deletion of an existing availability).
 - The full list is in `Iteration-III/UML/README.md`; the differences between the OCL rules and the code are in `Iteration-III/OCL/OCL-EXPLANATION.md`.
+
+## Demo video (Iteration 4)
+https://drive.google.com/file/d/15l_4IYrtTdDkYsMSkMncVH5I1hHdofBH/view?usp=drive_link
